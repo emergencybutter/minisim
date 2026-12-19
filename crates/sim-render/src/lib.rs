@@ -1254,43 +1254,63 @@ impl RendererCore {
         let ac = &sim.aircraft;
         let q: DQuat = ac.rotation_quat();
         let yaw_rad = -(ac.heading_deg.to_radians() as f32);
-        let pitch_rad = ac.pitch_deg.to_radians() as f32;
 
-        // Spinning 2-blade propeller
-        let prop_pos = ac.pos + q * DVec3::new(0.0, -0.05, -3.02);
-        self.scratch_instances.push(BoxInstance {
-            rel_center: (prop_pos - cam_pos).as_vec3().to_array(),
-            mat_id: MaterialId::Steel as u32,
-            size: [1.92, 0.12, 0.05],
-            yaw_rad,
-            color: [0.12, 0.12, 0.14, 1.0],
-            props: [0.28, 0.65, pitch_rad, ac.prop_angle as f32],
-        });
+        // Only emit the C172 nose propeller if no custom A320.glb jet model is loaded
+        if !self.has_hero_tex {
+            let pitch_rad = ac.pitch_deg.to_radians() as f32;
+            let prop_pos = ac.pos + q * DVec3::new(0.0, -0.05, -3.02);
+            self.scratch_instances.push(BoxInstance {
+                rel_center: (prop_pos - cam_pos).as_vec3().to_array(),
+                mat_id: MaterialId::Steel as u32,
+                size: [1.92, 0.12, 0.05],
+                yaw_rad,
+                color: [0.12, 0.12, 0.14, 1.0],
+                props: [0.28, 0.65, pitch_rad, ac.prop_angle as f32],
+            });
+        }
 
-        // Soft ground contact shadow under C172
+        // Soft ground contact shadow scaled to A320 wingspan/length
         if ac.pos.y < 140.0 {
             let fade = (1.0 - (ac.pos.y - ac.gear_height_m) / 140.0).clamp(0.0, 1.0) as f32;
             let shadow_pos = DVec3::new(ac.pos.x, 0.05, ac.pos.z);
+            let (sw, sl) = if self.has_hero_tex { (34.0, 36.0) } else { (10.8, 7.8) };
             self.scratch_shadow_instances.push(BoxInstance {
                 rel_center: (shadow_pos - cam_pos).as_vec3().to_array(),
                 mat_id: MaterialId::Shadow as u32,
-                size: [10.8, 0.02, 7.8],
+                size: [sw, 0.02, sl],
                 yaw_rad,
-                color: [0.02, 0.02, 0.03, 0.42 * fade],
+                color: [0.02, 0.02, 0.03, 0.34 * fade],
                 props: [1.0, 0.0, 0.0, 0.0],
             });
         }
 
-        // Wingtip nav lights + landing light + tail strobe
-        let nav_l = ac.pos + q * DVec3::new(-5.58, 0.84, -0.30);
-        let nav_r = ac.pos + q * DVec3::new(5.58, 0.84, -0.30);
-        let tail_strobe = ac.pos + q * DVec3::new(0.0, 1.92, 4.45);
-        let landing = ac.pos + q * DVec3::new(-2.8, 0.72, -1.12);
-        self.scratch_lights.push(LightFixture { pos: nav_l, color: [1.0, 0.12, 0.08], size: 0.24, emissive_strength: 7.5 });
-        self.scratch_lights.push(LightFixture { pos: nav_r, color: [0.12, 1.0, 0.28], size: 0.24, emissive_strength: 7.5 });
-        self.scratch_lights.push(LightFixture { pos: landing, color: [1.0, 0.96, 0.85], size: 0.28, emissive_strength: 6.5 });
-        if (sim.elapsed_s * 1.4).fract() < 0.08 {
-            self.scratch_lights.push(LightFixture { pos: tail_strobe, color: [1.0, 0.98, 1.0], size: 0.42, emissive_strength: 12.0 });
+        // Exact amvlab A320.glb exterior lights (measured directly from normalized GLB bounds)
+        let nav_l = ac.pos + q * DVec3::new(-17.68, 0.60, 3.74);
+        let nav_r = ac.pos + q * DVec3::new(17.68, 0.60, 3.74);
+        let tail_white = ac.pos + q * DVec3::new(0.0, -1.35, 18.25);
+        let land_l = ac.pos + q * DVec3::new(-3.2, -3.55, -3.2);
+        let land_r = ac.pos + q * DVec3::new(3.2, -3.55, -3.2);
+        let beacon_top = ac.pos + q * DVec3::new(0.0, -0.35, -1.5);
+        let beacon_bot = ac.pos + q * DVec3::new(0.0, -4.60, -1.5);
+
+        self.scratch_lights.push(LightFixture { pos: nav_l, color: [1.0, 0.12, 0.08], size: 0.34, emissive_strength: 8.5 });
+        self.scratch_lights.push(LightFixture { pos: nav_r, color: [0.12, 1.0, 0.28], size: 0.34, emissive_strength: 8.5 });
+        self.scratch_lights.push(LightFixture { pos: tail_white, color: [1.0, 0.98, 0.94], size: 0.28, emissive_strength: 6.8 });
+        self.scratch_lights.push(LightFixture { pos: land_l, color: [1.0, 0.96, 0.85], size: 0.38, emissive_strength: 7.5 });
+        self.scratch_lights.push(LightFixture { pos: land_r, color: [1.0, 0.96, 0.85], size: 0.38, emissive_strength: 7.5 });
+
+        // Airbus double-flash wingtip strobes
+        let sp = (sim.elapsed_s * 1.1).fract();
+        if sp < 0.05 || (sp > 0.12 && sp < 0.17) {
+            let strobe_l = ac.pos + q * DVec3::new(-17.72, 0.65, 3.95);
+            let strobe_r = ac.pos + q * DVec3::new(17.72, 0.65, 3.95);
+            self.scratch_lights.push(LightFixture { pos: strobe_l, color: [1.0, 0.98, 1.0], size: 0.56, emissive_strength: 13.0 });
+            self.scratch_lights.push(LightFixture { pos: strobe_r, color: [1.0, 0.98, 1.0], size: 0.56, emissive_strength: 13.0 });
+        }
+        // Rotating red anti-collision beacons (top + belly)
+        if (sim.elapsed_s * 0.95).fract() < 0.10 {
+            self.scratch_lights.push(LightFixture { pos: beacon_top, color: [1.0, 0.10, 0.08], size: 0.44, emissive_strength: 10.5 });
+            self.scratch_lights.push(LightFixture { pos: beacon_bot, color: [1.0, 0.10, 0.08], size: 0.44, emissive_strength: 10.5 });
         }
     }
 }
