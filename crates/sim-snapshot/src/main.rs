@@ -50,6 +50,14 @@ fn main() {
         eprintln!("[sim-snapshot] WARNING: {:?} not found", ortho_path);
     }
 
+    // Load 3D NYC / Long Island / NJ Palisades coastline & elevation ortho
+    let nyc_ortho_path = Path::new("web/assets/region/nyc_metro_ortho.jpg");
+    if nyc_ortho_path.exists() {
+        let img = image::open(nyc_ortho_path).expect("decode nyc_metro_ortho.jpg").to_rgba8();
+        renderer.set_nyc_terrain_texture(img.width(), img.height(), img.as_raw());
+        println!("[sim-snapshot] Loaded NYC terrain ortho: {}x{}", img.width(), img.height());
+    }
+
     // Load textured amvlab A320.glb (CC BY 4.0) if present
     let glb_path = Path::new("web/assets/models/a320.glb");
     if glb_path.exists() {
@@ -194,6 +202,24 @@ fn main() {
             shot.filename, mean_luma
         );
         images.push(img);
+    }
+
+    // Render wide NYC / Hudson / NJ Palisades 3D elevation & coastline verification shot
+    {
+        let mut s = SimState::new();
+        s.aspect = SHOT_W as f32 / SHOT_H as f32;
+        s.time_of_day_hours = 16.4;
+        s.camera_mode = CameraMode::Free;
+        // High over East River / Midtown looking NW across Manhattan & Hudson to NJ Palisades cliffs
+        s.free_cam_pos = DVec3::new(-4500.0, 1450.0, 2600.0);
+        s.free_cam_yaw = -0.95;
+        s.free_cam_pitch = -0.18;
+        let rgba = renderer
+            .render_to_rgba(&s, &scene, &actors)
+            .expect("render NYC Palisades snapshot");
+        let img = RgbaImage::from_raw(SHOT_W, SHOT_H, rgba).expect("build NYC Palisades img");
+        img.save(out_dir.join("12_nyc_hudson_palisades.png")).expect("save NYC Palisades PNG");
+        println!("[sim-snapshot] Saved 12_nyc_hudson_palisades.png");
     }
 
     // Stitch 2x4 contact sheet (480x270 per tile -> 1920x540)

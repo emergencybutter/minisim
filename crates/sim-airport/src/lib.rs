@@ -185,50 +185,8 @@ impl KlgaScene {
     }
 
     fn add_landmasses_and_seawalls(&mut self) {
-        // Distant regional landmasses ONLY outside the 2K orthoimagery bounds
-        // (ORTHO X: -2361..2361, Z: -2121..2099) so the real satellite KLGA, Rikers Island,
-        // Queens streets, Flushing Meadows, and bay water shine through unobstructed!
-
-        // Queens / Brooklyn continuing south past the ortho edge
-        self.push_box(
-            DVec3::new(0.0, -3.5, 4200.0),
-            DVec3::new(14000.0, 6.4, 4200.0),
-            0.0,
-            [0.24, 0.27, 0.20, 1.0],
-            0.96,
-            0.0,
-            MaterialId::Grass,
-        );
-        // Astoria / LIC continuing west toward East River / Manhattan
-        self.push_box(
-            DVec3::new(-4600.0, -3.5, 1600.0),
-            DVec3::new(4500.0, 6.4, 5200.0),
-            0.0,
-            [0.23, 0.26, 0.21, 1.0],
-            0.96,
-            0.0,
-            MaterialId::Grass,
-        );
-        // Flushing / Queens continuing east past the ortho edge (well south of Flushing Bay final!)
-        self.push_box(
-            DVec3::new(5000.0, -3.5, 4500.0),
-            DVec3::new(5300.0, 6.4, 2800.0),
-            0.0,
-            [0.24, 0.28, 0.20, 1.0],
-            0.96,
-            0.0,
-            MaterialId::Grass,
-        );
-        // Bronx shoreline far north across East River past the ortho edge
-        self.push_box(
-            DVec3::new(-600.0, -2.5, -4200.0),
-            DVec3::new(12000.0, 7.5, 4150.0),
-            0.0,
-            [0.22, 0.25, 0.20, 1.0],
-            0.96,
-            0.0,
-            MaterialId::Grass,
-        );
+        // Replaced by real 3D NYC / Long Island / NJ Palisades DEM coastline & Esri satellite
+        // ortho terrain (`sim-render::nyc_terrain`) — zero boxy placeholder slabs!
     }
 
     fn add_runways_and_piers(&mut self) {

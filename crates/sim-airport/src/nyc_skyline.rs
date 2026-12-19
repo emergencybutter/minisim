@@ -293,31 +293,8 @@ pub fn populate_nyc_skyline(boxes: &mut Vec<BoxPart>, lights: &mut Vec<LightFixt
         );
     }
 
-    // Grounded Manhattan Island landmass + Queens/LIC waterfront slabs so zero towers ever float!
-    let mid_land = origin.geo_to_local(GeoPoint { lat_deg: 40.756, lon_deg: -73.982, alt_m: 0.0 });
-    push(
-        DVec3::new(mid_land.x, -3.2, mid_land.z),
-        DVec3::new(2600.0, 6.2, 6200.0),
-        MANHATTAN_GRID_YAW,
-        [0.24, 0.25, 0.27, 1.0],
-        MaterialId::Concrete,
-    );
-    let fidi_land = origin.geo_to_local(GeoPoint { lat_deg: 40.710, lon_deg: -74.008, alt_m: 0.0 });
-    push(
-        DVec3::new(fidi_land.x, -3.2, fidi_land.z),
-        DVec3::new(2100.0, 6.2, 3400.0),
-        MANHATTAN_GRID_YAW,
-        [0.23, 0.24, 0.26, 1.0],
-        MaterialId::Concrete,
-    );
-    let lic_land = origin.geo_to_local(GeoPoint { lat_deg: 40.750, lon_deg: -73.944, alt_m: 0.0 });
-    push(
-        DVec3::new(lic_land.x, -3.4, lic_land.z),
-        DVec3::new(2600.0, 6.0, 4400.0),
-        MANHATTAN_GRID_YAW,
-        [0.26, 0.28, 0.27, 1.0],
-        MaterialId::Grass,
-    );
+    // Real Manhattan / Queens / LIC coastlines are now rendered by `sim-render::nyc_terrain`
+    // (real AWS Terrarium DEM + Esri satellite ortho) — no boxy landmass slabs needed!
 
     // Extra dense Midtown/Hudson Yards/East Side low-to-mid-rise infill base
     for _ in 0..45 {

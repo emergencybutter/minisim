@@ -57,6 +57,10 @@ impl MiniSim {
         self.renderer.set_region_texture(width, height, rgba);
     }
 
+    pub fn set_nyc_terrain_texture(&mut self, width: u32, height: u32, rgba: &[u8]) {
+        self.renderer.set_nyc_terrain_texture(width, height, rgba);
+    }
+
     /// Optional runtime drop-in for a CC0/CC-BY glTF 2.0 binary (`.glb`) hero aircraft mesh.
     pub fn load_aircraft_glb(
         &mut self,

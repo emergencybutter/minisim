@@ -18,6 +18,8 @@ mod kdtw_pavements;
 mod kdtw_scene;
 mod meshes;
 mod nyc_footprints;
+mod nyc_terrain;
+mod nyc_terrain_data;
 mod ramp_dressing;
 mod roads;
 mod taxiways;
@@ -195,6 +197,12 @@ pub struct RendererCore {
     region_bg: wgpu::BindGroup,
     region_vb: wgpu::Buffer,
     has_region: bool,
+    nyc_terrain_pipeline: wgpu::RenderPipeline,
+    nyc_terrain_bg: wgpu::BindGroup,
+    nyc_terrain_vb: wgpu::Buffer,
+    nyc_terrain_ib: wgpu::Buffer,
+    nyc_terrain_index_count: u32,
+    has_nyc_terrain: bool,
     ortho_bounds: [f32; 4],
     is_kdtw: bool,
 
@@ -717,6 +725,43 @@ impl RendererCore {
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&hero_tex_sampler) },
             ],
         });
+        let nyc_terrain_mesh = nyc_terrain::build_nyc_terrain_mesh();
+        let nyc_terrain_vb = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("nyc-terrain-vb"),
+            contents: bytemuck::cast_slice(&nyc_terrain_mesh.verts),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let nyc_terrain_ib = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("nyc-terrain-ib"),
+            contents: bytemuck::cast_slice(&nyc_terrain_mesh.indices),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        let nyc_terrain_index_count = nyc_terrain_mesh.indices.len() as u32;
+        let nyc_terrain_pipeline = make_color_pipeline(
+            &device,
+            "nyc-terrain",
+            &hero_tex_layout,
+            &shader,
+            "vs_nyc_terrain",
+            "fs_nyc_terrain",
+            &[Some(wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<gltf_loader::TexMeshVertex>() as u64,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2],
+            })],
+            HDR_FORMAT,
+            None,
+            true,
+            wgpu::CompareFunction::LessEqual,
+        );
+        let nyc_terrain_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("nyc-terrain-bg"),
+            layout: &hero_tex_bgl,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&hero_placeholder) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&hero_tex_sampler) },
+            ],
+        });
         let parked_spots = airliners::klga_parked_airliner_spots();
         let parked_inst_vb = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("parked-inst-vb"),
@@ -859,6 +904,12 @@ impl RendererCore {
             region_bg,
             region_vb,
             has_region: false,
+            nyc_terrain_pipeline,
+            nyc_terrain_bg,
+            nyc_terrain_vb,
+            nyc_terrain_ib,
+            nyc_terrain_index_count,
+            has_nyc_terrain: false,
             ortho_bounds: [ORTHO_MIN_X, ORTHO_MAX_X, ORTHO_MIN_Z, ORTHO_MAX_Z],
             is_kdtw: false,
             cube_vb,
@@ -1009,6 +1060,23 @@ impl RendererCore {
             ],
         });
         self.has_region = true;
+    }
+
+    /// Uploads the real NYC / Long Island / NJ satellite ortho matching `nyc_terrain_data.rs`.
+    pub fn set_nyc_terrain_texture(&mut self, width: u32, height: u32, rgba: &[u8]) {
+        if width == 0 || height == 0 || rgba.len() < (width * height * 4) as usize {
+            return;
+        }
+        let view = create_rgba_texture(&self.device, &self.queue, width, height, rgba);
+        self.nyc_terrain_bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("nyc-terrain-bg"),
+            layout: &self.hero_tex_bgl,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.hero_tex_sampler) },
+            ],
+        });
+        self.has_nyc_terrain = true;
     }
 
     pub fn resize_depth(&mut self, width: u32, height: u32) {
@@ -1359,6 +1427,15 @@ impl RendererCore {
                 pass.set_bind_group(2, &self.region_bg, &[]);
                 pass.set_vertex_buffer(0, self.region_vb.slice(..));
                 pass.draw(0..6, 0..1);
+            }
+
+            // 2c. High-detail 3D NYC / Long Island / NJ Palisades coastline & elevation mesh
+            if !self.is_kdtw && self.has_nyc_terrain && cam_pos.y < 3200.0 && self.nyc_terrain_index_count > 0 {
+                pass.set_pipeline(&self.nyc_terrain_pipeline);
+                pass.set_bind_group(2, &self.nyc_terrain_bg, &[]);
+                pass.set_vertex_buffer(0, self.nyc_terrain_vb.slice(..));
+                pass.set_index_buffer(self.nyc_terrain_ib.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..self.nyc_terrain_index_count, 0, 0..1);
             }
 
             // 3. Real 2K USGS KLGA orthoimagery ground sheet (if loaded)
@@ -1885,6 +1962,10 @@ impl Renderer {
         self.core.set_region_texture(width, height, rgba);
     }
 
+    pub fn set_nyc_terrain_texture(&mut self, width: u32, height: u32, rgba: &[u8]) {
+        self.core.set_nyc_terrain_texture(width, height, rgba);
+    }
+
     pub fn set_hero_aircraft_glb_textured(
         &mut self,
         glb_bytes: &[u8],
@@ -2035,6 +2116,10 @@ impl OffscreenRenderer {
 
     pub fn set_region_texture(&mut self, width: u32, height: u32, rgba: &[u8]) {
         self.core.set_region_texture(width, height, rgba);
+    }
+
+    pub fn set_nyc_terrain_texture(&mut self, width: u32, height: u32, rgba: &[u8]) {
+        self.core.set_nyc_terrain_texture(width, height, rgba);
     }
 
     pub fn set_hero_aircraft_glb_textured(

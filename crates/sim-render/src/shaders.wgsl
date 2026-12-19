@@ -874,3 +874,53 @@ fn fs_region(in: OrthoOut) -> @location(0) vec4<f32> {
     let alt_fade = smoothstep(140.0, 580.0, frame.cam_pos.y);
     return vec4<f32>(lit, alt_fade);
 }
+
+// ============================================================================
+// HIGH-DETAIL 3D COASTLINE & ELEVATION TERRAIN (NYC / Long Island / NJ Palisades)
+// ============================================================================
+
+@vertex
+fn vs_nyc_terrain(in: HeroTexIn) -> HeroTexOut {
+    let rel_pos = in.local_pos - frame.cam_pos.xyz;
+    var out: HeroTexOut;
+    out.pos = frame.view_proj * vec4<f32>(rel_pos, 1.0);
+    out.rel_pos = rel_pos;
+    out.world_pos = in.local_pos;
+    out.normal = normalize(in.normal);
+    out.uv = in.uv;
+    return out;
+}
+
+@fragment
+fn fs_nyc_terrain(in: HeroTexOut) -> @location(0) vec4<f32> {
+    let uv = clamp(in.uv, vec2<f32>(0.001), vec2<f32>(0.999));
+    var albedo = textureSample(hero_tex, hero_sampler, uv).rgb;
+    // Slight ground micro-variation so low-altitude Queens/LI/NJ terrain doesn't look flat
+    let micro = fbm5(in.world_pos.xz * 0.032) - 0.5;
+    albedo = clamp(albedo * (1.0 + micro * 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
+
+    let n = normalize(in.normal);
+    let sun = normalize(frame.sun_dir.xyz);
+    let daylight = frame.day_factor.x;
+    let dusk = frame.day_factor.y;
+    let night = max(0.0, 1.0 - daylight - dusk * 0.65);
+
+    let ndl = max(dot(n, sun), 0.0);
+    let sun_col = mix(vec3<f32>(1.0, 0.96, 0.90), vec3<f32>(1.0, 0.54, 0.25), dusk) * (daylight * 1.35 + dusk * 1.10);
+    let sky_amb = mix(vec3<f32>(0.025, 0.04, 0.075), vec3<f32>(0.26, 0.34, 0.46), daylight + dusk * 0.42);
+    // Warm subtle city glow at night on land pixels
+    let city_glow = vec3<f32>(0.95, 0.62, 0.28) * night * clamp(fbm5(in.world_pos.xz * 0.008) - 0.35, 0.0, 0.6) * 0.45;
+    var lit = albedo * (sky_amb + sun_col * ndl) + city_glow;
+
+    // Gentle aerial perspective haze matching Manhattan skyline
+    let dist = length(in.rel_pos);
+    let fog_amt = 1.0 - exp(-dist * 0.000038);
+    let fog_col = sky_color(normalize(vec3<f32>(in.rel_pos.x, max(in.rel_pos.y, 0.03), in.rel_pos.z)));
+    lit = mix(lit, fog_col, fog_amt);
+
+    // Subtle cliff face darkening so NJ Palisades ridges pop with topographic relief
+    let slope = clamp(1.0 - n.y, 0.0, 1.0);
+    lit *= mix(1.0, 0.80, smoothstep(0.06, 0.28, slope));
+
+    return vec4<f32>(lit, 1.0);
+}
