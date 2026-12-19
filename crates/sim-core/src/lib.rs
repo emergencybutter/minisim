@@ -1,0 +1,530 @@
+//! Core simulation state: C172 Skyhawk kinematics, camera modes, input, and atmosphere timing.
+
+use glam::{DQuat, DVec3, Mat4, Vec3};
+use sim_math::{LocalOrigin, heading_to_yaw, normalize_heading_deg};
+
+/// Ground deck elevation of KLGA runways/aprons relative to local origin (Y = 0 at field elevation).
+pub const KLGA_DECK_Y: f64 = 0.0;
+/// Water surface height of Bowery Bay / Flushing Bay relative to KLGA deck (approx -6.4 m).
+pub const BAY_WATER_Y: f64 = -6.4;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CameraMode {
+    /// Smooth exterior orbit/chase camera behind the C172.
+    Chase,
+    /// High vantage from the central KLGA ATC Tower cab.
+    Tower,
+    /// Low eye-height ramp/walk camera near Terminal B & the C172 to inspect vehicles and crew.
+    RampWalk,
+    /// Pilot perspective just inside/above the C172 nose/windshield.
+    Pilot,
+    /// Free-flying inspection camera.
+    Free,
+}
+
+impl CameraMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            CameraMode::Chase => "Chase",
+            CameraMode::Tower => "Tower",
+            CameraMode::RampWalk => "Ramp Walk",
+            CameraMode::Pilot => "Pilot",
+            CameraMode::Free => "Free Cam",
+        }
+    }
+
+    pub fn from_u32(v: u32) -> Self {
+        match v {
+            0 => CameraMode::Chase,
+            1 => CameraMode::Tower,
+            2 => CameraMode::RampWalk,
+            3 => CameraMode::Pilot,
+            _ => CameraMode::Free,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct InputState {
+    pub pitch_up: bool,
+    pub pitch_down: bool,
+    pub roll_left: bool,
+    pub roll_right: bool,
+    pub yaw_left: bool,
+    pub yaw_right: bool,
+    pub throttle_up: bool,
+    pub throttle_down: bool,
+    pub brake: bool,
+    pub boost: bool,
+    pub free_fwd: bool,
+    pub free_back: bool,
+    pub free_left: bool,
+    pub free_right: bool,
+    pub free_up: bool,
+    pub free_down: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct AircraftState {
+    /// Position in local KLGA meters (+X East, +Y Up, +Z South).
+    pub pos: DVec3,
+    /// Heading in degrees true (0 = North, 90 = East).
+    pub heading_deg: f64,
+    /// Pitch in degrees (+ up).
+    pub pitch_deg: f64,
+    /// Bank/roll in degrees (+ right wing down).
+    pub roll_deg: f64,
+    /// Forward ground/airspeed in m/s.
+    pub speed_ms: f64,
+    /// Vertical speed in m/s.
+    pub vertical_speed_ms: f64,
+    /// Engine throttle `[0.0, 1.0]`.
+    pub throttle: f64,
+    /// Propeller rotation angle (radians).
+    pub prop_angle: f64,
+    /// Whether main gear is on the runway/apron deck.
+    pub on_ground: bool,
+    /// Landing gear offset from aircraft origin to tire bottom (meters).
+    pub gear_height_m: f64,
+}
+
+impl AircraftState {
+    /// Places the C172 on Runway 31 threshold (true undistorted WGS84 KLGA alignment).
+    pub fn on_runway_31() -> Self {
+        Self {
+            pos: DVec3::new(1377.9, KLGA_DECK_Y + 1.42, 507.6),
+            heading_deg: 302.15,
+            pitch_deg: 0.0,
+            roll_deg: 0.0,
+            speed_ms: 0.0,
+            vertical_speed_ms: 0.0,
+            throttle: 0.08,
+            prop_angle: 0.0,
+            on_ground: true,
+            gear_height_m: 1.42,
+        }
+    }
+
+    /// Places the C172 parked on the real Terminal B apron right beside the marshaller & skybridges.
+    pub fn on_ramp() -> Self {
+        Self {
+            pos: DVec3::new(195.0, KLGA_DECK_Y + 1.42, 252.0),
+            heading_deg: 22.0,
+            pitch_deg: 0.0,
+            roll_deg: 0.0,
+            speed_ms: 0.0,
+            vertical_speed_ms: 0.0,
+            throttle: 0.05,
+            prop_angle: 0.0,
+            on_ground: true,
+            gear_height_m: 1.42,
+        }
+    }
+
+    /// Places the C172 on short final for Runway 31 (true undistorted WGS84 KLGA centerline).
+    pub fn on_final_31() -> Self {
+        Self {
+            pos: DVec3::new(2482.8, KLGA_DECK_Y + 95.0, 1202.1),
+            heading_deg: 302.15,
+            pitch_deg: -2.8,
+            roll_deg: 0.0,
+            speed_ms: 36.0, // ~70 kt approach
+            vertical_speed_ms: -2.2,
+            throttle: 0.42,
+            prop_angle: 0.0,
+            on_ground: false,
+            gear_height_m: 1.42,
+        }
+    }
+
+    pub fn rotation_quat(&self) -> DQuat {
+        let yaw = heading_to_yaw(self.heading_deg);
+        let pitch = self.pitch_deg.to_radians();
+        let roll = -self.roll_deg.to_radians();
+        DQuat::from_euler(glam::EulerRot::YXZ, yaw, pitch, roll)
+    }
+
+    pub fn forward(&self) -> DVec3 {
+        self.rotation_quat() * DVec3::NEG_Z
+    }
+}
+
+pub struct SimState {
+    pub origin: LocalOrigin,
+    pub aircraft: AircraftState,
+    pub input: InputState,
+    pub camera_mode: CameraMode,
+    /// Orbit yaw around aircraft (radians) for Chase/Free modes.
+    pub orbit_yaw: f64,
+    /// Orbit pitch (radians).
+    pub orbit_pitch: f64,
+    /// Orbit distance (meters).
+    pub orbit_dist: f64,
+    /// Smooth camera targets for damped touch/mouse orbit & zoom.
+    target_orbit_yaw: f64,
+    target_orbit_pitch: f64,
+    target_orbit_dist: f64,
+    /// Free camera position (local ENU meters).
+    pub free_cam_pos: DVec3,
+    pub free_cam_yaw: f64,
+    pub free_cam_pitch: f64,
+    target_free_yaw: f64,
+    target_free_pitch: f64,
+    /// Ramp walk position near apron/crew.
+    pub ramp_cam_pos: DVec3,
+    /// Time of day in hours `[0.0, 24.0)`. Default golden-hour afternoon (~16.8 h).
+    pub time_of_day_hours: f64,
+    /// Surface wetness `[0.0, 1.0]` for wet-runway reflections & darkening.
+    pub wetness: f32,
+    /// Accumulated sim clock (seconds).
+    pub elapsed_s: f64,
+    /// Aspect ratio of canvas.
+    pub aspect: f32,
+}
+
+impl SimState {
+    pub fn new() -> Self {
+        let aircraft = AircraftState::on_final_31();
+        Self {
+            origin: LocalOrigin::klga(),
+            aircraft,
+            input: InputState::default(),
+            camera_mode: CameraMode::Chase,
+            orbit_yaw: 0.35,
+            orbit_pitch: 0.22,
+            orbit_dist: 24.0,
+            target_orbit_yaw: 0.35,
+            target_orbit_pitch: 0.22,
+            target_orbit_dist: 24.0,
+            free_cam_pos: DVec3::new(-520.0, 120.0, 560.0),
+            free_cam_yaw: -0.78,
+            free_cam_pitch: -0.22,
+            target_free_yaw: -0.78,
+            target_free_pitch: -0.22,
+            ramp_cam_pos: DVec3::new(182.0, KLGA_DECK_Y + 2.2, 226.0),
+            time_of_day_hours: 16.85,
+            wetness: 0.18,
+            elapsed_s: 0.0,
+            aspect: 16.0 / 9.0,
+        }
+    }
+
+    pub fn respawn_runway_31(&mut self) {
+        self.aircraft = AircraftState::on_runway_31();
+        self.camera_mode = CameraMode::Chase;
+        self.orbit_yaw = 0.0;
+        self.orbit_pitch = 0.18;
+        self.orbit_dist = 20.0;
+        self.target_orbit_yaw = 0.0;
+        self.target_orbit_pitch = 0.18;
+        self.target_orbit_dist = 20.0;
+    }
+
+    pub fn respawn_ramp(&mut self) {
+        self.aircraft = AircraftState::on_ramp();
+        self.camera_mode = CameraMode::RampWalk;
+        self.orbit_yaw = 0.65;
+        self.orbit_pitch = 0.10;
+        self.orbit_dist = 22.0;
+        self.target_orbit_yaw = 0.65;
+        self.target_orbit_pitch = 0.10;
+        self.target_orbit_dist = 22.0;
+    }
+
+    pub fn respawn_final_31(&mut self) {
+        self.aircraft = AircraftState::on_final_31();
+        self.camera_mode = CameraMode::Chase;
+        self.orbit_yaw = 0.35;
+        self.orbit_pitch = 0.22;
+        self.orbit_dist = 24.0;
+        self.target_orbit_yaw = 0.35;
+        self.target_orbit_pitch = 0.22;
+        self.target_orbit_dist = 24.0;
+    }
+
+    /// Computes normalized sun direction vector (pointing TOWARD the sun).
+    pub fn sun_direction(&self) -> Vec3 {
+        let t = (self.time_of_day_hours - 6.0) / 12.0 * std::f64::consts::PI;
+        let elev = (t.sin() * 0.92).clamp(-0.6, 0.95);
+        let azim = (self.time_of_day_hours / 24.0) * std::f64::consts::TAU - std::f64::consts::FRAC_PI_2;
+        let horiz = (1.0 - elev * elev).max(0.0).sqrt();
+        Vec3::new(
+            (horiz * azim.cos()) as f32,
+            elev as f32,
+            (horiz * azim.sin() * 0.85) as f32,
+        )
+        .normalize()
+    }
+
+    /// Advances simulation by `dt` seconds (clamped for tab-switch safety).
+    pub fn update(&mut self, dt_raw: f64) {
+        let dt = dt_raw.clamp(0.0, 0.05);
+        self.elapsed_s += dt;
+
+        self.update_aircraft(dt);
+        self.update_free_cam(dt);
+
+        // Smooth frame-rate independent exponential damping for camera drag/pinch
+        let alpha = 1.0 - (-12.0 * dt).exp();
+        self.orbit_yaw += (self.target_orbit_yaw - self.orbit_yaw) * alpha;
+        self.orbit_pitch += (self.target_orbit_pitch - self.orbit_pitch) * alpha;
+        self.orbit_dist += (self.target_orbit_dist - self.orbit_dist) * alpha;
+        self.free_cam_yaw += (self.target_free_yaw - self.free_cam_yaw) * alpha;
+        self.free_cam_pitch += (self.target_free_pitch - self.free_cam_pitch) * alpha;
+    }
+
+    fn update_aircraft(&mut self, dt: f64) {
+        let inp = self.input;
+        let ac = &mut self.aircraft;
+
+        // Throttle control
+        if inp.throttle_up {
+            ac.throttle = (ac.throttle + 0.55 * dt).clamp(0.0, 1.0);
+        }
+        if inp.throttle_down {
+            ac.throttle = (ac.throttle - 0.55 * dt).clamp(0.0, 1.0);
+        }
+
+        // Propeller spin visual
+        let rpm_rad_s = 12.0 + ac.throttle * 75.0;
+        ac.prop_angle = (ac.prop_angle + rpm_rad_s * dt) % std::f64::consts::TAU;
+
+        // C172-feel kinematics (smooth, responsive, forgiving)
+        let thrust_accel = ac.throttle * 4.8; // m/s^2 max
+        let drag = 0.00125 * ac.speed_ms * ac.speed_ms + 0.045 * ac.speed_ms;
+        let brake_decel = if ac.on_ground && inp.brake { 6.5 } else { 0.0 };
+        let gravity_slope = -9.81 * ac.pitch_deg.to_radians().sin() * 0.35;
+
+        ac.speed_ms = (ac.speed_ms + (thrust_accel - drag - brake_decel + gravity_slope) * dt)
+            .clamp(0.0, 88.0); // ~170 kt max Vne
+
+        if ac.on_ground {
+            // Nosewheel steering on ground
+            let steer_input = (inp.yaw_right as i32 - inp.yaw_left as i32) as f64
+                + (inp.roll_right as i32 - inp.roll_left as i32) as f64 * 0.7;
+            let steer_rate = steer_input * (ac.speed_ms * 1.4).min(28.0);
+            ac.heading_deg = normalize_heading_deg(ac.heading_deg + steer_rate * dt);
+            ac.roll_deg *= (1.0 - 8.0 * dt).max(0.0);
+
+            // Rotate / takeoff above ~26 m/s (50 kt)
+            if inp.pitch_up && ac.speed_ms > 24.0 {
+                ac.pitch_deg = (ac.pitch_deg + 22.0 * dt).clamp(-2.0, 14.0);
+                if ac.pitch_deg > 4.5 && ac.speed_ms > 28.0 {
+                    ac.on_ground = false;
+                }
+            } else {
+                ac.pitch_deg *= (1.0 - 6.0 * dt).max(0.0);
+            }
+
+            let fwd = ac.forward();
+            ac.pos += DVec3::new(fwd.x, 0.0, fwd.z).normalize_or_zero() * ac.speed_ms * dt;
+            ac.pos.y = KLGA_DECK_Y + ac.gear_height_m;
+            ac.vertical_speed_ms = 0.0;
+        } else {
+            // Airborne controls
+            let pitch_in = (inp.pitch_up as i32 - inp.pitch_down as i32) as f64;
+            let roll_in = (inp.roll_right as i32 - inp.roll_left as i32) as f64;
+            let yaw_in = (inp.yaw_right as i32 - inp.yaw_left as i32) as f64;
+
+            ac.pitch_deg = (ac.pitch_deg + pitch_in * 28.0 * dt).clamp(-28.0, 26.0);
+            if pitch_in == 0.0 {
+                // Mild longitudinal stability
+                ac.pitch_deg *= (1.0 - 0.12 * dt).max(0.0);
+            }
+            ac.roll_deg = (ac.roll_deg + roll_in * 42.0 * dt).clamp(-45.0, 45.0);
+            if roll_in == 0.0 {
+                // Mild dihedral self-leveling
+                ac.roll_deg *= (1.0 - 0.35 * dt).max(0.0);
+            }
+
+            // Coordinated turn rate from bank angle + rudder
+            let turn_rate = ac.roll_deg * 0.55 + yaw_in * 14.0;
+            ac.heading_deg = normalize_heading_deg(ac.heading_deg + turn_rate * dt);
+
+            let fwd = ac.forward();
+            // Gentle sink when slow, positive climb with pitch & throttle
+            let stall_sink = if ac.speed_ms < 25.0 { (25.0 - ac.speed_ms) * 0.35 } else { 0.0 };
+            let vel = fwd * ac.speed_ms - DVec3::Y * stall_sink;
+            ac.pos += vel * dt;
+            ac.vertical_speed_ms = vel.y;
+
+            // Touchdown check on KLGA deck
+            if ac.pos.y <= KLGA_DECK_Y + ac.gear_height_m {
+                ac.pos.y = KLGA_DECK_Y + ac.gear_height_m;
+                ac.on_ground = true;
+                ac.pitch_deg = ac.pitch_deg.max(0.0) * 0.3;
+                ac.roll_deg = 0.0;
+                ac.vertical_speed_ms = 0.0;
+            }
+        }
+    }
+
+    fn update_free_cam(&mut self, dt: f64) {
+        if self.camera_mode != CameraMode::Free && self.camera_mode != CameraMode::RampWalk {
+            return;
+        }
+        let inp = self.input;
+        let speed = if self.camera_mode == CameraMode::RampWalk {
+            if inp.boost { 26.0 } else { 8.0 }
+        } else if inp.boost {
+            160.0
+        } else {
+            45.0
+        };
+
+        let fwd = DVec3::new(
+            self.free_cam_yaw.sin() * self.free_cam_pitch.cos(),
+            self.free_cam_pitch.sin(),
+            -self.free_cam_yaw.cos() * self.free_cam_pitch.cos(),
+        );
+        let right = DVec3::new(self.free_cam_yaw.cos(), 0.0, self.free_cam_yaw.sin());
+
+        let mut delta = DVec3::ZERO;
+        if inp.free_fwd {
+            delta += fwd;
+        }
+        if inp.free_back {
+            delta -= fwd;
+        }
+        if inp.free_right {
+            delta += right;
+        }
+        if inp.free_left {
+            delta -= right;
+        }
+        if inp.free_up {
+            delta += DVec3::Y;
+        }
+        if inp.free_down {
+            delta -= DVec3::Y;
+        }
+
+        if delta.length_squared() > 0.0 {
+            let target = if self.camera_mode == CameraMode::RampWalk {
+                &mut self.ramp_cam_pos
+            } else {
+                &mut self.free_cam_pos
+            };
+            *target += delta.normalize() * speed * dt;
+            if self.camera_mode == CameraMode::RampWalk {
+                target.y = (KLGA_DECK_Y + 2.0).max(target.y.min(KLGA_DECK_Y + 6.0));
+            }
+        }
+    }
+
+    pub fn on_mouse_drag(&mut self, dx: f64, dy: f64) {
+        match self.camera_mode {
+            CameraMode::Chase => {
+                self.target_orbit_yaw += dx * 0.0065;
+                self.target_orbit_pitch = (self.target_orbit_pitch + dy * 0.0055).clamp(-0.15, 1.35);
+            }
+            CameraMode::Free | CameraMode::RampWalk | CameraMode::Tower => {
+                self.target_free_yaw += dx * 0.0045;
+                self.target_free_pitch = (self.target_free_pitch - dy * 0.0045).clamp(-1.45, 1.45);
+            }
+            CameraMode::Pilot => {}
+        }
+    }
+
+    pub fn on_wheel(&mut self, delta_y: f64) {
+        self.target_orbit_dist = (self.target_orbit_dist + delta_y * 0.05).clamp(7.0, 220.0);
+    }
+
+    /// Computes camera world position (`f64`) and camera-relative view-projection matrix (`f32`).
+    pub fn camera_matrices(&self) -> (DVec3, Mat4, Mat4) {
+        let (cam_pos, target) = match self.camera_mode {
+            CameraMode::Chase => {
+                let heading_rad = self.aircraft.heading_deg.to_radians();
+                let yaw = heading_rad + self.orbit_yaw;
+                let pitch = self.orbit_pitch;
+                let offset = DVec3::new(
+                    -yaw.sin() * pitch.cos(),
+                    pitch.sin(),
+                    yaw.cos() * pitch.cos(),
+                ) * self.orbit_dist;
+                let tgt = self.aircraft.pos + DVec3::Y * 0.8;
+                (tgt + offset, tgt)
+            }
+            CameraMode::Tower => {
+                // KLGA Central ATC Tower cab position (true WGS84 alignment)
+                let tower_pos = DVec3::new(-9.2, KLGA_DECK_Y + 72.0, 347.2);
+                (tower_pos, self.aircraft.pos)
+            }
+            CameraMode::RampWalk => {
+                let fwd = DVec3::new(
+                    self.free_cam_yaw.sin() * self.free_cam_pitch.cos(),
+                    self.free_cam_pitch.sin(),
+                    -self.free_cam_yaw.cos() * self.free_cam_pitch.cos(),
+                );
+                (self.ramp_cam_pos, self.ramp_cam_pos + fwd * 20.0)
+            }
+            CameraMode::Pilot => {
+                let fwd = self.aircraft.forward();
+                let pos = self.aircraft.pos + DVec3::Y * 0.85 + fwd * 0.9;
+                (pos, pos + fwd * 50.0)
+            }
+            CameraMode::Free => {
+                let fwd = DVec3::new(
+                    self.free_cam_yaw.sin() * self.free_cam_pitch.cos(),
+                    self.free_cam_pitch.sin(),
+                    -self.free_cam_yaw.cos() * self.free_cam_pitch.cos(),
+                );
+                (self.free_cam_pos, self.free_cam_pos + fwd * 50.0)
+            }
+        };
+
+        // Camera-relative view matrix: camera is always at origin (0, 0, 0) in render space.
+        let rel_target = (target - cam_pos).as_vec3();
+        let view = look_at_rh(Vec3::ZERO, rel_target, Vec3::Y);
+        let fov = if self.camera_mode == CameraMode::Tower {
+            42.0_f32.to_radians()
+        } else {
+            58.0_f32.to_radians()
+        };
+        let proj = perspective_rh_zo(fov, self.aspect.max(0.2), 0.95, 32_000.0);
+        (cam_pos, view, proj)
+    }
+
+    pub fn heading_deg(&self) -> f64 {
+        self.aircraft.heading_deg
+    }
+
+    pub fn airspeed_kt(&self) -> f64 {
+        self.aircraft.speed_ms * 1.94384
+    }
+
+    pub fn altitude_ft(&self) -> f64 {
+        (self.aircraft.pos.y - KLGA_DECK_Y) * 3.28084 + 21.0
+    }
+}
+
+impl Default for SimState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Right-handed look-at view matrix.
+fn look_at_rh(eye: Vec3, center: Vec3, up: Vec3) -> Mat4 {
+    let f = (center - eye).normalize();
+    let s = f.cross(up).normalize();
+    let u = s.cross(f);
+    Mat4::from_cols(
+        glam::Vec4::new(s.x, u.x, -f.x, 0.0),
+        glam::Vec4::new(s.y, u.y, -f.y, 0.0),
+        glam::Vec4::new(s.z, u.z, -f.z, 0.0),
+        glam::Vec4::new(-s.dot(eye), -u.dot(eye), f.dot(eye), 1.0),
+    )
+}
+
+/// Right-handed perspective projection matrix with WebGPU `[0, 1]` NDC depth.
+fn perspective_rh_zo(fov_y_rad: f32, aspect: f32, z_near: f32, z_far: f32) -> Mat4 {
+    let f = 1.0 / (0.5 * fov_y_rad).tan();
+    let nf = 1.0 / (z_near - z_far);
+    Mat4::from_cols(
+        glam::Vec4::new(f / aspect, 0.0, 0.0, 0.0),
+        glam::Vec4::new(0.0, f, 0.0, 0.0),
+        glam::Vec4::new(0.0, 0.0, z_far * nf, -1.0),
+        glam::Vec4::new(0.0, 0.0, z_far * z_near * nf, 0.0),
+    )
+}

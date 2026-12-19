@@ -1,0 +1,16 @@
+[package]
+name = "sim-snapshot"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+glam.workspace = true
+image.workspace = true
+pollster.workspace = true
+log.workspace = true
+wgpu = { version = "31.0", default-features = false, features = ["std", "wgsl", "dx12", "vulkan"] }
+sim-core = { path = "../sim-core" }
+sim-airport = { path = "../sim-airport" }
+sim-actors = { path = "../sim-actors" }
+sim-render = { path = "../sim-render" }

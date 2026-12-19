@@ -1,0 +1,41 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/sim-math",
+    "crates/sim-core",
+    "crates/sim-airport",
+    "crates/sim-actors",
+    "crates/sim-render",
+    "crates/sim-web",
+    "crates/sim-snapshot",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+glam = { version = "0.34", features = ["bytemuck"] }
+bytemuck = { version = "1.22", features = ["derive"] }
+wgpu = { version = "31.0", default-features = false, features = ["wgsl", "webgpu"] }
+pollster = "1.0"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+wasm-bindgen = "0.2.130"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = [
+    "Window",
+    "Document",
+    "Element",
+    "HtmlCanvasElement",
+    "KeyboardEvent",
+    "MouseEvent",
+    "WheelEvent",
+    "console",
+    "Performance",
+    "Navigator",
+] }
+log = "0.4"
+console_log = "1.0"
+console_error_panic_hook = "0.1"

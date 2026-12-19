@@ -1,0 +1,23 @@
+[package]
+name = "sim-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+glam.workspace = true
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+js-sys.workspace = true
+web-sys.workspace = true
+log.workspace = true
+console_log.workspace = true
+console_error_panic_hook.workspace = true
+sim-math = { path = "../sim-math" }
+sim-core = { path = "../sim-core" }
+sim-airport = { path = "../sim-airport" }
+sim-actors = { path = "../sim-actors" }
+sim-render = { path = "../sim-render" }

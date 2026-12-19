@@ -1,0 +1,203 @@
+//! Headless native RTX 4080 SUPER snapshot suite for `minisim` (KLGA).
+//!
+//! Renders 7 deterministic inspection cameras + a stitched `contact_sheet.png` into `snapshots/`,
+//! running the exact same `sim-render`, `shaders.wgsl`, `csm.rs`, `meshes.rs`, `vat.rs`,
+//! `sim-airport`, `sim-actors`, and `web/assets/klga/klga_ortho.jpg` used by WASM/WebGPU.
+
+use glam::DVec3;
+use image::{ImageBuffer, Rgba, RgbaImage};
+use sim_actors::ActorWorld;
+use sim_airport::KlgaScene;
+use sim_core::{CameraMode, SimState};
+use sim_render::OffscreenRenderer;
+use std::path::Path;
+use std::sync::atomic::Ordering;
+use std::time::Instant;
+
+const SHOT_W: u32 = 960;
+const SHOT_H: u32 = 540;
+
+struct Shot {
+    filename: &'static str,
+    setup: fn(&mut SimState),
+}
+
+fn main() {
+    let t0 = Instant::now();
+    let out_dir = Path::new("snapshots");
+    std::fs::create_dir_all(out_dir).expect("create snapshots dir");
+
+    let mut renderer = pollster::block_on(OffscreenRenderer::new(SHOT_W, SHOT_H))
+        .expect("init OffscreenRenderer");
+
+    // Load exact same 2K Esri KLGA orthoimagery + coastline water mask served to the browser
+    let ortho_path = Path::new("web/assets/klga/klga_ortho.jpg");
+    let mask_path = Path::new("web/assets/klga/klga_water_mask.png");
+    if ortho_path.exists() {
+        let mut img = image::open(ortho_path).expect("decode klga_ortho.jpg").to_rgba8();
+        if mask_path.exists() {
+            let mask = image::open(mask_path).expect("decode klga_water_mask.png").to_luma8();
+            if mask.dimensions() == img.dimensions() {
+                for (px, m) in img.pixels_mut().zip(mask.pixels()) {
+                    px[3] = m[0];
+                }
+                println!("[sim-snapshot] Composited coastline water mask: {}x{}", mask.width(), mask.height());
+            }
+        }
+        renderer.set_ortho_texture(img.width(), img.height(), img.as_raw());
+        println!("[sim-snapshot] Loaded ortho: {}x{}", img.width(), img.height());
+    } else {
+        eprintln!("[sim-snapshot] WARNING: {:?} not found", ortho_path);
+    }
+
+    let scene = KlgaScene::build();
+    let actors = ActorWorld::new(&scene);
+
+    let shots: &[Shot] = &[
+        Shot {
+            filename: "01_final_31.png",
+            setup: |s| {
+                s.respawn_final_31();
+                s.time_of_day_hours = 16.5;
+                s.wetness = 0.15;
+                s.elapsed_s = 1.2;
+            },
+        },
+        Shot {
+            filename: "02_overhead_klga.png",
+            setup: |s| {
+                s.respawn_runway_31();
+                s.camera_mode = CameraMode::Free;
+                s.free_cam_pos = DVec3::new(150.0, 1850.0, 80.0);
+                s.free_cam_yaw = 0.0;
+                s.free_cam_pitch = -1.52;
+                s.time_of_day_hours = 13.0;
+                s.wetness = 0.0;
+            },
+        },
+        Shot {
+            filename: "03_rwy31_pier.png",
+            setup: |s| {
+                s.respawn_runway_31();
+                s.camera_mode = CameraMode::Chase;
+                s.orbit_yaw = 0.55;
+                s.orbit_pitch = 0.16;
+                s.orbit_dist = 38.0;
+                s.time_of_day_hours = 15.8;
+                s.wetness = 0.25;
+            },
+        },
+        Shot {
+            filename: "04_terminal_b_skybridge.png",
+            setup: |s| {
+                s.respawn_ramp();
+                s.camera_mode = CameraMode::Free;
+                s.free_cam_pos = DVec3::new(195.0, 10.5, 292.0);
+                s.free_cam_yaw = -1.72;
+                s.free_cam_pitch = 0.08;
+                s.time_of_day_hours = 16.2;
+                s.wetness = 0.20;
+            },
+        },
+        Shot {
+            filename: "05_ramp_crew_closeup.png",
+            setup: |s| {
+                s.respawn_ramp();
+                s.camera_mode = CameraMode::Free;
+                s.free_cam_pos = DVec3::new(207.0, 3.8, 224.0);
+                s.free_cam_yaw = -2.68;
+                s.free_cam_pitch = -0.10;
+                s.time_of_day_hours = 16.0;
+                s.wetness = 0.18;
+                s.elapsed_s = 0.6;
+            },
+        },
+        Shot {
+            filename: "06_golden_hour_manhattan.png",
+            setup: |s| {
+                s.respawn_final_31();
+                s.camera_mode = CameraMode::Free;
+                s.free_cam_pos = DVec3::new(350.0, 120.0, -450.0);
+                s.free_cam_yaw = -1.68;
+                s.free_cam_pitch = -0.04;
+                s.time_of_day_hours = 17.65;
+                s.wetness = 0.35;
+            },
+        },
+        Shot {
+            filename: "07_night_apron.png",
+            setup: |s| {
+                s.respawn_ramp();
+                s.camera_mode = CameraMode::Free;
+                s.free_cam_pos = DVec3::new(240.0, 62.0, 75.0);
+                s.free_cam_yaw = 2.95;
+                s.free_cam_pitch = -0.24;
+                s.time_of_day_hours = 22.5;
+                s.wetness = 0.55;
+            },
+        },
+        Shot {
+            filename: "08_gcp_and_bridge.png",
+            setup: |s| {
+                s.respawn_ramp();
+                s.camera_mode = CameraMode::Free;
+                s.free_cam_pos = DVec3::new(-1180.0, 68.0, 120.0);
+                s.free_cam_yaw = -0.45;
+                s.free_cam_pitch = -0.22;
+                s.time_of_day_hours = 16.4;
+                s.wetness = 0.25;
+            },
+        },
+    ];
+
+    let mut images: Vec<RgbaImage> = Vec::with_capacity(shots.len());
+
+    for shot in shots {
+        let mut sim = SimState::new();
+        sim.aspect = SHOT_W as f32 / SHOT_H as f32;
+        (shot.setup)(&mut sim);
+
+        let rgba = renderer
+            .render_to_rgba(&sim, &scene, &actors)
+            .expect("render snapshot");
+
+        let mean_luma = rgba
+            .chunks_exact(4)
+            .map(|p| 0.2126 * p[0] as f64 + 0.7152 * p[1] as f64 + 0.0722 * p[2] as f64)
+            .sum::<f64>()
+            / (SHOT_W * SHOT_H) as f64;
+
+        let img: RgbaImage =
+            ImageBuffer::from_raw(SHOT_W, SHOT_H, rgba).expect("build RgbaImage");
+        let path = out_dir.join(shot.filename);
+        img.save(&path).expect("save PNG");
+        println!(
+            "[sim-snapshot] Saved {:30}  mean_luma={:5.1}",
+            shot.filename, mean_luma
+        );
+        images.push(img);
+    }
+
+    // Stitch 2x4 contact sheet (480x270 per tile -> 1920x540)
+    let tile_w = 480u32;
+    let tile_h = 270u32;
+    let mut sheet = RgbaImage::from_pixel(tile_w * 4, tile_h * 2, Rgba([12, 16, 24, 255]));
+    for (idx, img) in images.iter().enumerate() {
+        let thumb = image::imageops::resize(img, tile_w, tile_h, image::imageops::FilterType::Triangle);
+        let ox = (idx as u32 % 4) * tile_w;
+        let oy = (idx as u32 / 4) * tile_h;
+        image::imageops::overlay(&mut sheet, &thumb, ox as i64, oy as i64);
+    }
+    let sheet_path = out_dir.join("contact_sheet.png");
+    sheet.save(&sheet_path).expect("save contact sheet");
+
+    let errs = renderer.error_count.load(Ordering::SeqCst);
+    println!(
+        "[sim-snapshot] Done in {:.2}s | contact_sheet.png ready | wgpu_errors={}",
+        t0.elapsed().as_secs_f32(),
+        errs
+    );
+    if errs > 0 {
+        std::process::exit(1);
+    }
+}

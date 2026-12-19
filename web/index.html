@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>minisim — KLGA In-Browser Flight Simulator (Rust + WebGPU)</title>
+    <link rel="stylesheet" href="./style.css?v=5" />
+  </head>
+  <body>
+    <canvas id="sim-canvas" aria-label="KLGA 3D Flight Simulator Canvas"></canvas>
+
+    <!-- Top-left title & telemetry pill -->
+    <header class="hud-panel hud-top-left">
+      <div class="brand">
+        <span class="badge">RUST · WEBGPU</span>
+        <h1>minisim <span class="icao">KLGA</span></h1>
+      </div>
+      <div class="telemetry">
+        <div class="metric">
+          <span class="label">IAS</span>
+          <span class="val" id="hud-ias">70</span><span class="unit">KT</span>
+        </div>
+        <div class="metric">
+          <span class="label">ALT</span>
+          <span class="val" id="hud-alt">333</span><span class="unit">FT</span>
+        </div>
+        <div class="metric">
+          <span class="label">HDG</span>
+          <span class="val" id="hud-hdg">301°</span>
+        </div>
+        <div class="metric">
+          <span class="label">THR</span>
+          <span class="val" id="hud-thr">42%</span>
+        </div>
+        <div class="metric">
+          <span class="label">FPS</span>
+          <span class="val" id="hud-fps">60</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Top-right camera & spawn controls -->
+    <aside class="hud-panel hud-top-right">
+      <div class="btn-group" role="group" aria-label="Camera modes">
+        <button data-cam="0" class="active">Chase</button>
+        <button data-cam="1">Tower</button>
+        <button data-cam="2">Ramp Walk</button>
+        <button data-cam="3">Pilot</button>
+        <button data-cam="4">Free</button>
+      </div>
+      <div class="btn-group" role="group" aria-label="Start positions">
+        <button id="spawn-final">Final 31</button>
+        <button id="spawn-rwy">RWY 31</button>
+        <button id="spawn-ramp">Ramp &amp; Crew</button>
+      </div>
+    </aside>
+
+    <!-- Bottom-left environment sliders -->
+    <section class="hud-panel hud-bottom-left">
+      <label class="slider-row">
+        <span>Time of Day</span>
+        <span id="tod-readout">16:51</span>
+        <input type="range" id="tod-slider" min="0" max="24" step="0.05" value="16.85" />
+      </label>
+      <label class="slider-row">
+        <span>Surface Wetness</span>
+        <span id="wet-readout">18%</span>
+        <input type="range" id="wet-slider" min="0" max="1" step="0.01" value="0.18" />
+      </label>
+    </section>
+
+    <!-- Bottom-right concise controls legend -->
+    <section class="hud-panel hud-bottom-right">
+      <div class="keys-line"><kbd>W</kbd>/<kbd>S</kbd> Pitch · <kbd>A</kbd>/<kbd>D</kbd> Bank/Steer · <kbd>Q</kbd>/<kbd>E</kbd> Rudder</div>
+      <div class="keys-line"><kbd>R</kbd>/<kbd>F</kbd> Throttle · <kbd>Space</kbd> Brake · Drag to Orbit · Scroll Zoom</div>
+    </section>
+
+    <!-- Loading / WebGPU fallback card -->
+    <div id="status-overlay" class="status-overlay">
+      <div class="status-card">
+        <h2>Loading KLGA &amp; WebGPU Engine…</h2>
+        <p id="status-message">Compiling Rust WASM scene (Bowery Bay, Runway piers, Terminals A/B/C, vehicles &amp; crew).</p>
+      </div>
+    </div>
+
+    <script type="module" src="./main.js?v=25"></script>
+  </body>
+</html>

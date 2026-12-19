@@ -1,0 +1,10 @@
+[package]
+name = "sim-actors"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+glam.workspace = true
+sim-math = { path = "../sim-math" }
+sim-airport = { path = "../sim-airport" }
