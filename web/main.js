@@ -1,4 +1,4 @@
-import init, { MiniSim } from "./pkg/sim_web.js?v=33";
+import init, { MiniSim } from "./pkg/sim_web.js?v=34";
 
 const canvas = document.getElementById("sim-canvas");
 const overlay = document.getElementById("status-overlay");
@@ -79,7 +79,7 @@ async function boot() {
   }
 
   try {
-    await init({ module_or_path: "./pkg/sim_web_bg.wasm?v=33" });
+    await init({ module_or_path: "./pkg/sim_web_bg.wasm?v=34" });
     syncCanvasSize(null);
     const sim = await MiniSim.create(canvas);
     syncCanvasSize(sim);
@@ -296,7 +296,15 @@ async function boot() {
         loadAirportOrtho(icao);
       }
       if (hudIcao) hudIcao.textContent = icao;
-      if (hudWarp) hudWarp.style.display = sim.time_scale() > 1.5 ? "inline-block" : "none";
+      const tScale = sim.time_scale();
+      if (hudWarp) {
+        if (tScale > 1.05) {
+          hudWarp.textContent = `${Math.round(tScale)}× SPEED`;
+          hudWarp.style.display = "inline-block";
+        } else {
+          hudWarp.style.display = "none";
+        }
+      }
       if (hudFix) {
         const rem = Math.round(sim.route_nm_remaining());
         hudFix.textContent = `${sim.next_fix()} · ${rem}NM`;
