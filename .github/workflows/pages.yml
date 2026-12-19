@@ -32,7 +32,7 @@ jobs:
       - name: Install wasm-pack
         uses: jetli/wasm-pack-action@v0.4.0
         with:
-          version: latest
+          version: v0.15.0
 
       - name: Build release WebAssembly bundle
         run: wasm-pack build crates/sim-web --target web --out-dir ../../web/pkg --release
