@@ -13,6 +13,7 @@ mod apt_pavements;
 mod csm;
 mod extrude;
 mod gltf_loader;
+pub use gltf_loader::load_glb_textured;
 mod meshes;
 mod nyc_footprints;
 mod ramp_dressing;
@@ -160,12 +161,22 @@ pub struct RendererCore {
     shadow_pipeline: wgpu::RenderPipeline,
     mesh_static_pipeline: wgpu::RenderPipeline,
     mesh_c172_pipeline: wgpu::RenderPipeline,
+    hero_tex_pipeline: wgpu::RenderPipeline,
     vat_pipeline: wgpu::RenderPipeline,
 
     csm_box_pipeline: wgpu::RenderPipeline,
     csm_mesh_static_pipeline: wgpu::RenderPipeline,
     csm_c172_pipeline: wgpu::RenderPipeline,
+    csm_hero_tex_pipeline: wgpu::RenderPipeline,
     csm_vat_pipeline: wgpu::RenderPipeline,
+
+    hero_tex_bgl: wgpu::BindGroupLayout,
+    hero_tex_bg: wgpu::BindGroup,
+    hero_tex_sampler: wgpu::Sampler,
+    hero_tex_vb: Option<wgpu::Buffer>,
+    hero_tex_ib: Option<wgpu::Buffer>,
+    hero_tex_index_count: u32,
+    has_hero_tex: bool,
 
     cube_vb: wgpu::Buffer,
     cube_ib: wgpu::Buffer,
@@ -591,6 +602,65 @@ impl RendererCore {
             HDR_FORMAT, None, true, wgpu::CompareFunction::Less,
         );
 
+        let hero_tex_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("hero-tex-bgl"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let hero_tex_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("hero-tex-sampler"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+        let hero_placeholder = create_rgba_texture(&device, &queue, 1, 1, &[220, 224, 230, 255]);
+        let hero_tex_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("hero-tex-bg"),
+            layout: &hero_tex_bgl,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&hero_placeholder) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&hero_tex_sampler) },
+            ],
+        });
+        let hero_tex_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("hero-tex-layout"),
+            bind_group_layouts: &[Some(&frame_bgl), Some(&scene_tex_bgl), Some(&hero_tex_bgl)],
+            immediate_size: 0,
+        });
+        let hero_tex_vert_layout = wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<gltf_loader::TexMeshVertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2],
+        };
+        let hero_tex_pipeline = make_color_pipeline(
+            &device, "hero-tex", &hero_tex_layout, &shader, "vs_hero_tex", "fs_hero_tex",
+            &[Some(hero_tex_vert_layout.clone())],
+            HDR_FORMAT, None, true, wgpu::CompareFunction::Less,
+        );
+        let csm_hero_tex_pipeline = make_depth_pipeline(
+            &device, "csm-hero-tex", &csm_layout, &shader, "vs_shadow_hero_tex",
+            &[Some(hero_tex_vert_layout)],
+        );
+
         let csm_box_pipeline = make_depth_pipeline(&device, "csm-box", &csm_layout, &shader, "vs_shadow_box", &[Some(cube_layout), Some(inst_layout)]);
         let csm_mesh_static_pipeline = make_depth_pipeline(&device, "csm-mesh-static", &csm_layout, &shader, "vs_shadow_mesh_static", &[Some(mesh_layout.clone())]);
         let csm_c172_pipeline = make_depth_pipeline(&device, "csm-c172", &csm_layout, &shader, "vs_shadow_c172", &[Some(mesh_layout)]);
@@ -702,11 +772,20 @@ impl RendererCore {
             shadow_pipeline,
             mesh_static_pipeline,
             mesh_c172_pipeline,
+            hero_tex_pipeline,
             vat_pipeline,
             csm_box_pipeline,
             csm_mesh_static_pipeline,
             csm_c172_pipeline,
+            csm_hero_tex_pipeline,
             csm_vat_pipeline,
+            hero_tex_bgl,
+            hero_tex_bg,
+            hero_tex_sampler,
+            hero_tex_vb: None,
+            hero_tex_ib: None,
+            hero_tex_index_count: 0,
+            has_hero_tex: false,
             cube_vb,
             cube_ib,
             cube_index_count: indices.len() as u32,
@@ -767,6 +846,44 @@ impl RendererCore {
             usage: wgpu::BufferUsages::INDEX,
         });
         self.c172_index_count = mesh.indices.len() as u32;
+        Ok(tri_count)
+    }
+
+    /// Hot-swaps the player hero aircraft with a UV-textured glTF 2.0 `.glb` + decoded RGBA texture.
+    pub fn set_hero_aircraft_glb_textured(
+        &mut self,
+        glb_bytes: &[u8],
+        tex_w: u32,
+        tex_h: u32,
+        tex_rgba: &[u8],
+        target_length_m: f32,
+        yaw_fix_rad: f32,
+    ) -> Result<u32, String> {
+        let mesh = gltf_loader::load_glb_textured(glb_bytes, target_length_m, yaw_fix_rad)?;
+        let tri_count = (mesh.indices.len() / 3) as u32;
+        if tex_w > 0 && tex_h > 0 && tex_rgba.len() >= (tex_w * tex_h * 4) as usize {
+            let view = create_rgba_texture(&self.device, &self.queue, tex_w, tex_h, tex_rgba);
+            self.hero_tex_bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("hero-tex-bg"),
+                layout: &self.hero_tex_bgl,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.hero_tex_sampler) },
+                ],
+            });
+        }
+        self.hero_tex_vb = Some(self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("hero-tex-vb"),
+            contents: bytemuck::cast_slice(&mesh.verts),
+            usage: wgpu::BufferUsages::VERTEX,
+        }));
+        self.hero_tex_ib = Some(self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("hero-tex-ib"),
+            contents: bytemuck::cast_slice(&mesh.indices),
+            usage: wgpu::BufferUsages::INDEX,
+        }));
+        self.hero_tex_index_count = mesh.indices.len() as u32;
+        self.has_hero_tex = true;
         Ok(tri_count)
     }
 
@@ -980,10 +1097,19 @@ impl RendererCore {
             sp.set_index_buffer(self.landmarks_ib.slice(..), wgpu::IndexFormat::Uint32);
             sp.draw_indexed(0..self.landmarks_index_count, 0, 0..1);
 
-            sp.set_pipeline(&self.csm_c172_pipeline);
-            sp.set_vertex_buffer(0, self.c172_vb.slice(..));
-            sp.set_index_buffer(self.c172_ib.slice(..), wgpu::IndexFormat::Uint32);
-            sp.draw_indexed(0..self.c172_index_count, 0, 0..1);
+            if self.has_hero_tex
+                && let (Some(vb), Some(ib)) = (&self.hero_tex_vb, &self.hero_tex_ib)
+            {
+                sp.set_pipeline(&self.csm_hero_tex_pipeline);
+                sp.set_vertex_buffer(0, vb.slice(..));
+                sp.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
+                sp.draw_indexed(0..self.hero_tex_index_count, 0, 0..1);
+            } else {
+                sp.set_pipeline(&self.csm_c172_pipeline);
+                sp.set_vertex_buffer(0, self.c172_vb.slice(..));
+                sp.set_index_buffer(self.c172_ib.slice(..), wgpu::IndexFormat::Uint32);
+                sp.draw_indexed(0..self.c172_index_count, 0, 0..1);
+            }
 
             if !self.scratch_vat_instances.is_empty() {
                 sp.set_pipeline(&self.csm_vat_pipeline);
@@ -1061,11 +1187,21 @@ impl RendererCore {
             pass.set_index_buffer(self.landmarks_ib.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..self.landmarks_index_count, 0, 0..1);
 
-            // 6. Detailed multi-part Cessna 172 Skyhawk
-            pass.set_pipeline(&self.mesh_c172_pipeline);
-            pass.set_vertex_buffer(0, self.c172_vb.slice(..));
-            pass.set_index_buffer(self.c172_ib.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..self.c172_index_count, 0, 0..1);
+            // 6. Hero aircraft (textured glTF 2.0 A320.glb when loaded, else built-in AA A320)
+            if self.has_hero_tex
+                && let (Some(vb), Some(ib)) = (&self.hero_tex_vb, &self.hero_tex_ib)
+            {
+                pass.set_pipeline(&self.hero_tex_pipeline);
+                pass.set_bind_group(2, &self.hero_tex_bg, &[]);
+                pass.set_vertex_buffer(0, vb.slice(..));
+                pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..self.hero_tex_index_count, 0, 0..1);
+            } else {
+                pass.set_pipeline(&self.mesh_c172_pipeline);
+                pass.set_vertex_buffer(0, self.c172_vb.slice(..));
+                pass.set_index_buffer(self.c172_ib.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..self.c172_index_count, 0, 0..1);
+            }
 
             // 7. VAT-skinned ramp crew & Terminal B skybridge pedestrians
             if !self.scratch_vat_instances.is_empty() {
@@ -1523,6 +1659,25 @@ impl Renderer {
         self.core.set_ortho_texture(width, height, rgba);
     }
 
+    pub fn set_hero_aircraft_glb_textured(
+        &mut self,
+        glb_bytes: &[u8],
+        tex_w: u32,
+        tex_h: u32,
+        tex_rgba: &[u8],
+        target_length_m: f32,
+        yaw_fix_rad: f32,
+    ) -> Result<u32, String> {
+        self.core.set_hero_aircraft_glb_textured(
+            glb_bytes,
+            tex_w,
+            tex_h,
+            tex_rgba,
+            target_length_m,
+            yaw_fix_rad,
+        )
+    }
+
     pub fn set_hero_aircraft_glb(
         &mut self,
         bytes: &[u8],
@@ -1650,6 +1805,25 @@ impl OffscreenRenderer {
 
     pub fn set_ortho_texture(&mut self, width: u32, height: u32, rgba: &[u8]) {
         self.core.set_ortho_texture(width, height, rgba);
+    }
+
+    pub fn set_hero_aircraft_glb_textured(
+        &mut self,
+        glb_bytes: &[u8],
+        tex_w: u32,
+        tex_h: u32,
+        tex_rgba: &[u8],
+        target_length_m: f32,
+        yaw_fix_rad: f32,
+    ) -> Result<u32, String> {
+        self.core.set_hero_aircraft_glb_textured(
+            glb_bytes,
+            tex_w,
+            tex_h,
+            tex_rgba,
+            target_length_m,
+            yaw_fix_rad,
+        )
     }
 
     pub fn render_to_rgba(

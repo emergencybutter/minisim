@@ -744,3 +744,60 @@ fn fs_vat(in: VatOut) -> @location(0) vec4<f32> {
     let lit = shade_pbr(in.rel_pos, in.world_pos, n, in.color.rgb, 0.72, 0.05, 12u);
     return vec4<f32>(lit, 1.0);
 }
+
+// ============================================================================
+// TEXTURED GLTF/GLB HERO AIRCRAFT PASS (e.g. amvlab A320.glb CC BY 4.0)
+// ============================================================================
+
+@group(2) @binding(0) var hero_tex: texture_2d<f32>;
+@group(2) @binding(1) var hero_sampler: sampler;
+
+struct HeroTexIn {
+    @location(0) local_pos: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+};
+
+struct HeroTexOut {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) rel_pos: vec3<f32>,
+    @location(1) world_pos: vec3<f32>,
+    @location(2) normal: vec3<f32>,
+    @location(3) uv: vec2<f32>,
+};
+
+@vertex
+fn vs_hero_tex(in: HeroTexIn) -> HeroTexOut {
+    let yaw = frame.model_pos.w;
+    let pitch = frame.model_rot.x;
+    let roll = frame.model_rot.y;
+    let rotated = rot_euler(in.local_pos, yaw, pitch, roll);
+    let rel_pos = frame.model_pos.xyz + rotated;
+    let n_rot = normalize(rot_euler(in.normal, yaw, pitch, roll));
+
+    var out: HeroTexOut;
+    out.pos = frame.view_proj * vec4<f32>(rel_pos, 1.0);
+    out.rel_pos = rel_pos;
+    out.world_pos = rel_pos + frame.cam_pos.xyz;
+    out.normal = n_rot;
+    out.uv = in.uv;
+    return out;
+}
+
+@vertex
+fn vs_shadow_hero_tex(in: HeroTexIn) -> @builtin(position) vec4<f32> {
+    let yaw = frame.model_pos.w;
+    let pitch = frame.model_rot.x;
+    let roll = frame.model_rot.y;
+    let rotated = rot_euler(in.local_pos, yaw, pitch, roll);
+    let rel_pos = frame.model_pos.xyz + rotated;
+    let lv = light_vp_for(shadow_cfg.cascade_idx);
+    return lv * vec4<f32>(rel_pos, 1.0);
+}
+
+@fragment
+fn fs_hero_tex(in: HeroTexOut) -> @location(0) vec4<f32> {
+    let albedo = textureSample(hero_tex, hero_sampler, in.uv).rgb;
+    let lit = shade_pbr(in.rel_pos, in.world_pos, in.normal, albedo, 0.24, 0.30, 10u);
+    return vec4<f32>(lit, 1.0);
+}

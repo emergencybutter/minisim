@@ -92,7 +92,7 @@ impl AircraftState {
     /// Places the AA A320 on Runway 31 threshold for departure (exact WGS84 KLGA alignment).
     pub fn on_runway_31() -> Self {
         Self {
-            pos: DVec3::new(1377.9, KLGA_DECK_Y + 3.45, 507.6),
+            pos: DVec3::new(1377.9, KLGA_DECK_Y + 6.45, 507.6),
             heading_deg: 302.15,
             pitch_deg: 0.0,
             roll_deg: 0.0,
@@ -101,14 +101,14 @@ impl AircraftState {
             throttle: 0.96,
             prop_angle: 0.0,
             on_ground: true,
-            gear_height_m: 3.45,
+            gear_height_m: 6.45,
         }
     }
 
     /// Places the AA A320 parked on the real Terminal B apron right beside the marshaller & skybridges.
     pub fn on_ramp() -> Self {
         Self {
-            pos: DVec3::new(195.0, KLGA_DECK_Y + 3.45, 252.0),
+            pos: DVec3::new(195.0, KLGA_DECK_Y + 6.45, 252.0),
             heading_deg: 22.0,
             pitch_deg: 0.0,
             roll_deg: 0.0,
@@ -117,7 +117,7 @@ impl AircraftState {
             throttle: 0.05,
             prop_angle: 0.0,
             on_ground: true,
-            gear_height_m: 3.45,
+            gear_height_m: 6.45,
         }
     }
 
@@ -133,7 +133,7 @@ impl AircraftState {
             throttle: 0.48,
             prop_angle: 0.0,
             on_ground: false,
-            gear_height_m: 3.45,
+            gear_height_m: 6.45,
         }
     }
 

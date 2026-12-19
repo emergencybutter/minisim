@@ -65,6 +65,28 @@ impl MiniSim {
             .map_err(|e| JsValue::from_str(&e))
     }
 
+    /// Loads a UV-textured glTF 2.0 binary (`.glb`) hero aircraft with decoded RGBA texture bytes.
+    pub fn load_aircraft_glb_textured(
+        &mut self,
+        glb_bytes: &[u8],
+        tex_w: u32,
+        tex_h: u32,
+        tex_rgba: &[u8],
+        target_length_m: f32,
+        yaw_fix_rad: f32,
+    ) -> Result<u32, JsValue> {
+        self.renderer
+            .set_hero_aircraft_glb_textured(
+                glb_bytes,
+                tex_w,
+                tex_h,
+                tex_rgba,
+                target_length_m,
+                yaw_fix_rad,
+            )
+            .map_err(|e| JsValue::from_str(&e))
+    }
+
     pub fn tick(&mut self, dt_seconds: f64) -> Result<(), JsValue> {
         self.sim.update(dt_seconds);
         self.renderer

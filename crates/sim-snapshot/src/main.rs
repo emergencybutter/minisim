@@ -50,6 +50,24 @@ fn main() {
         eprintln!("[sim-snapshot] WARNING: {:?} not found", ortho_path);
     }
 
+    // Load textured amvlab A320.glb (CC BY 4.0) if present
+    let glb_path = Path::new("web/assets/models/a320.glb");
+    if glb_path.exists() {
+        let glb_bytes = std::fs::read(glb_path).expect("read a320.glb");
+        let parsed = sim_render::load_glb_textured(&glb_bytes, 37.6, std::f32::consts::FRAC_PI_2).expect("parse a320.glb");
+        let (tw, th, rgba) = if let Some(img_bytes) = &parsed.image_bytes {
+            let img = image::load_from_memory(img_bytes).expect("decode embedded GLB texture").to_rgba8();
+            let (w, h) = img.dimensions();
+            (w, h, img.into_raw())
+        } else {
+            (1, 1, vec![225, 228, 232, 255])
+        };
+        let tris = renderer
+            .set_hero_aircraft_glb_textured(&glb_bytes, tw, th, &rgba, 37.6, std::f32::consts::FRAC_PI_2)
+            .expect("upload a320.glb");
+        println!("[sim-snapshot] Loaded a320.glb: {tris} tris, tex {tw}x{th}, min_y={:.2}", parsed.min_y);
+    }
+
     let scene = KlgaScene::build();
     let actors = ActorWorld::new(&scene);
 

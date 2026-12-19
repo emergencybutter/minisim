@@ -1,4 +1,4 @@
-import init, { MiniSim } from "./pkg/sim_web.js?v=27";
+import init, { MiniSim } from "./pkg/sim_web.js?v=28";
 
 const canvas = document.getElementById("sim-canvas");
 const overlay = document.getElementById("status-overlay");
@@ -76,7 +76,7 @@ async function boot() {
   }
 
   try {
-    await init({ module_or_path: "./pkg/sim_web_bg.wasm?v=27" });
+    await init({ module_or_path: "./pkg/sim_web_bg.wasm?v=28" });
     syncCanvasSize(null);
     const sim = await MiniSim.create(canvas);
     syncCanvasSize(sim);
@@ -119,18 +119,42 @@ async function boot() {
       }
     })();
 
-    // Optional drop-in CC0/CC-BY glTF 2.0 (.glb) hero aircraft model hook.
-    // Silently keeps the built-in procedural AA A320 if no file is present.
+    // Load CC BY 4.0 textured amvlab A320.glb hero aircraft (decodes embedded JPEG via createImageBitmap)
     (async () => {
       try {
-        const res = await fetch("./assets/models/a320.glb");
-        if (res.ok) {
-          const buf = new Uint8Array(await res.arrayBuffer());
-          const tris = sim.load_aircraft_glb(buf, 37.6, 0.0);
-          console.info(`Loaded custom a320.glb (${tris} triangles)`);
+        const res = await fetch("./assets/models/a320.glb?v=1");
+        if (!res.ok) return;
+        const arr = await res.arrayBuffer();
+        const bytes = new Uint8Array(arr);
+        const dv = new DataView(arr);
+        let tw = 1, th = 1, rgba = new Uint8Array([225, 228, 232, 255]);
+        if (dv.getUint32(0, true) === 0x46546c67) {
+          const jsonLen = dv.getUint32(12, true);
+          const jsonStr = new TextDecoder().decode(new Uint8Array(arr, 20, jsonLen));
+          const gltf = JSON.parse(jsonStr);
+          const binStart = 20 + jsonLen + 8;
+          const imgInfo = gltf.images && gltf.images[0];
+          if (imgInfo && imgInfo.bufferView !== undefined) {
+            const bv = gltf.bufferViews[imgInfo.bufferView];
+            const imgSlice = new Uint8Array(arr, binStart + (bv.byteOffset || 0), bv.byteLength);
+            const blob = new Blob([imgSlice], { type: imgInfo.mimeType || "image/jpeg" });
+            const bmp = await createImageBitmap(blob);
+            const off = document.createElement("canvas");
+            off.width = bmp.width;
+            off.height = bmp.height;
+            const ctx = off.getContext("2d");
+            ctx.drawImage(bmp, 0, 0);
+            const imgData = ctx.getImageData(0, 0, bmp.width, bmp.height);
+            tw = imgData.width;
+            th = imgData.height;
+            rgba = imgData.data;
+            bmp.close();
+          }
         }
-      } catch (_) {
-        // Built-in AA A320 remains active
+        const tris = sim.load_aircraft_glb_textured(bytes, tw, th, rgba, 37.6, Math.PI / 2);
+        console.info(`Loaded textured a320.glb (${tris} tris, ${tw}x${th})`);
+      } catch (e) {
+        console.warn("a320.glb load skipped:", e);
       }
     })();
 
