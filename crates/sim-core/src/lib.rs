@@ -352,10 +352,18 @@ impl SimState {
         let (target_alt_ft, next_fix, target_hdg) = sample_route(self.route_nm);
         self.next_fix = next_fix;
 
-        // Smooth autopilot altitude/heading profile once above 1,500 ft
+        // Smooth autopilot altitude/heading profile:
+        // - Monotonic climb (never pulls altitude downward on departure!)
+        // - Level cruise at FL280 (28,000 ft)
+        // - Smooth descent only after passing JHW (262 NM)
         if self.auto_takeoff && self.route_nm > 1.8 {
-            let target_y = (target_alt_ft * 0.3048).max(KLGA_DECK_Y + self.aircraft.gear_height_m);
-            self.aircraft.pos.y += (target_y - self.aircraft.pos.y) * (0.35 * dt).min(1.0);
+            let cruise_y = 28_000.0 * 0.3048;
+            if self.route_nm >= 262.0 {
+                let target_y = (target_alt_ft * 0.3048).max(KLGA_DECK_Y + self.aircraft.gear_height_m);
+                self.aircraft.pos.y += (target_y - self.aircraft.pos.y) * (0.25 * dt).min(1.0);
+            } else if self.aircraft.pos.y > cruise_y {
+                self.aircraft.pos.y = cruise_y;
+            }
             let mut dh = target_hdg - self.aircraft.heading_deg;
             while dh > 180.0 { dh -= 360.0; }
             while dh < -180.0 { dh += 360.0; }
@@ -430,13 +438,29 @@ impl SimState {
             ac.pos.y = KLGA_DECK_Y + ac.gear_height_m;
             ac.vertical_speed_ms = 0.0;
         } else if auto {
-            // Smooth stabilized A320 initial climb out (~11.5° nose-up)
-            ac.pitch_deg += (11.5 - ac.pitch_deg) * (1.8 * dt).min(1.0);
+            // Smooth monotonic A320 climb (+11.5°) -> level FL280 cruise (0°) -> gentle descent (-3°)
+            let alt_ft = ac.pos.y / 0.3048;
+            let desired_pitch = if self.route_nm >= 262.0 {
+                -3.0
+            } else if alt_ft >= 27_500.0 {
+                0.0
+            } else if alt_ft >= 25_000.0 {
+                11.5 * ((27_500.0 - alt_ft) / 2_500.0)
+            } else {
+                11.5
+            };
+            ac.pitch_deg += (desired_pitch - ac.pitch_deg) * (1.8 * dt).min(1.0);
             ac.roll_deg *= (1.0 - 4.0 * dt).max(0.0);
-            ac.vertical_speed_ms = (ac.speed_ms * ac.pitch_deg.to_radians().sin()).clamp(4.0, 22.0);
+            ac.vertical_speed_ms = if self.route_nm >= 262.0 {
+                -4.5
+            } else {
+                (ac.speed_ms * ac.pitch_deg.to_radians().sin()).clamp(0.0, 22.0)
+            };
             let fwd = ac.forward();
             ac.pos += DVec3::new(fwd.x, 0.0, fwd.z).normalize_or_zero() * ac.speed_ms * dt;
-            ac.pos.y += ac.vertical_speed_ms * dt;
+            if self.route_nm < 262.0 {
+                ac.pos.y = (ac.pos.y + ac.vertical_speed_ms * dt).min(28_000.0 * 0.3048);
+            }
         } else {
             // Airborne controls
             let pitch_in = (inp.pitch_up as i32 - inp.pitch_down as i32) as f64;
