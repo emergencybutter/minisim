@@ -329,17 +329,20 @@ fn fs_ortho(in: OrthoOut) -> @location(0) vec4<f32> {
     let wetness = frame.cam_pos.w;
 
     var albedo = tex_sample.rgb;
-    // Soft micro-detail overlay so close-up satellite imagery stays crisp
-    let grain = noise2(in.world_pos.xz * 0.45);
-    albedo *= 0.90 + grain * 0.14;
+    // Two-scale micro-detail overlay so close-up satellite imagery & shorelines stay crisp
+    let g_coarse = noise2(in.world_pos.xz * 0.42);
+    let g_fine = noise2(in.world_pos.xz * 1.75);
+    albedo *= 0.87 + g_coarse * 0.12 + g_fine * 0.07;
     if (wetness > 0.01) {
         albedo *= 1.0 - wetness * 0.25;
     }
 
-    // Subtle shoreline riprap darkening + lapping foam edge right where water meets seawalls/piers
-    let foam_band = smoothstep(0.04, 0.22, land_mask) * (1.0 - smoothstep(0.22, 0.55, land_mask));
-    let foam_wave = 0.65 + 0.35 * sin(in.world_pos.x * 0.18 + in.world_pos.z * 0.14 + frame.sun_dir.w * 2.2);
-    albedo = mix(albedo, vec3<f32>(0.82, 0.87, 0.90), foam_band * foam_wave * 0.42);
+    // Crisp shoreline riprap darkening + animated white foam surf line right along water edges
+    let riprap = smoothstep(0.06, 0.26, land_mask) * (1.0 - smoothstep(0.26, 0.72, land_mask));
+    let foam_band = smoothstep(0.04, 0.18, land_mask) * (1.0 - smoothstep(0.18, 0.44, land_mask));
+    let foam_wave = 0.62 + 0.38 * sin(in.world_pos.x * 0.20 + in.world_pos.z * 0.16 + frame.sun_dir.w * 2.4);
+    albedo = mix(albedo, albedo * 0.72, riprap * 0.35);
+    albedo = mix(albedo, vec3<f32>(0.88, 0.92, 0.95), foam_band * foam_wave * 0.62);
 
     let ndl = max(dot(n, sun), 0.0);
     let sun_vis = smoothstep(-0.08, 0.14, sun.y);
@@ -349,9 +352,9 @@ fn fs_ortho(in: OrthoOut) -> @location(0) vec4<f32> {
 
     var lit = albedo * (sky_amb + sun_col * ndl * mix(0.28, 1.0, shadow));
 
-    // Edge vignette fade into surrounding terrain/bay + crisp water mask alpha
+    // Smooth outer vignette fade into distant bay/terrain + sharper water mask shoreline alpha
     let edge = min(min(in.uv.x, 1.0 - in.uv.x), min(in.uv.y, 1.0 - in.uv.y));
-    let alpha = smoothstep(0.04, 0.85, land_mask) * smoothstep(0.0, 0.05, edge) * frame.day_factor.w;
+    let alpha = smoothstep(0.06, 0.58, land_mask) * smoothstep(0.0, 0.13, edge) * frame.day_factor.w;
 
     let dist = length(in.rel_pos);
     let fog_amt = 1.0 - exp(-dist * 0.000095);
@@ -463,7 +466,9 @@ fn shade_pbr(
         let gz = abs(fract(world_pos.z / 6.0) - 0.5);
         let seam = smoothstep(0.47, 0.495, max(gx, gz));
         let tint = 0.93 + hash21(floor(world_pos.xz / 6.0)) * 0.12;
-        albedo *= tint * (1.0 - seam * 0.28);
+        // Subtle gravel/tar membrane texture for flat building roofs & concrete decks
+        let roof_noise = noise2(world_pos.xz * 0.35);
+        albedo *= tint * (1.0 - seam * 0.28) * (0.90 + roof_noise * 0.16);
         if (n.y > 0.7 && wetness > 0.01) {
             albedo *= 1.0 - wetness * 0.26;
             rough = mix(rough, 0.18, wetness * 0.65);
@@ -584,7 +589,9 @@ fn shade_pbr(
         + emissive;
 
     let dist = length(rel_pos);
-    let fog_amt = 1.0 - exp(-dist * 0.000072);
+    // Keep Manhattan skyscrapers reading crisply through golden sunset atmospheric haze
+    let fog_density = select(0.000072, 0.000046, mat_id == 9u);
+    let fog_amt = 1.0 - exp(-dist * fog_density);
     let fog_col = sky_color(normalize(vec3<f32>(rel_pos.x, max(rel_pos.y, 0.02), rel_pos.z)));
     return mix(lit, fog_col, fog_amt);
 }

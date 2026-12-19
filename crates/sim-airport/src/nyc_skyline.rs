@@ -276,19 +276,63 @@ pub fn populate_nyc_skyline(boxes: &mut Vec<BoxPart>, lights: &mut Vec<LightFixt
     }
 
     // Long Island City (Queens) high-rise band (40.742..40.756, -73.954..-73.936)
-    for _ in 0..22 {
-        let lat = 40.742 + next_f() * 0.014;
-        let lon = -73.954 + next_f() * 0.018;
+    for _ in 0..32 {
+        let lat = 40.742 + next_f() * 0.015;
+        let lon = -73.954 + next_f() * 0.020;
         let p = origin.geo_to_local(GeoPoint { lat_deg: lat, lon_deg: lon, alt_m: 0.0 });
         let w = 28.0 + next_f() * 34.0;
         let d = 28.0 + next_f() * 34.0;
-        let h = 55.0 + next_f().powf(1.4) * 125.0;
+        let h = 55.0 + next_f().powf(1.4) * 140.0;
         let c = (0.40 + next_f() * 0.20) as f32;
         push(
             DVec3::new(p.x, h * 0.5 - 6.0, p.z),
             DVec3::new(w, h, d),
             MANHATTAN_GRID_YAW,
             [c, c * 1.06, c * 1.18, 1.0],
+            MaterialId::Skyscraper,
+        );
+    }
+
+    // Grounded Manhattan Island landmass + Queens/LIC waterfront slabs so zero towers ever float!
+    let mid_land = origin.geo_to_local(GeoPoint { lat_deg: 40.756, lon_deg: -73.982, alt_m: 0.0 });
+    push(
+        DVec3::new(mid_land.x, -3.2, mid_land.z),
+        DVec3::new(2600.0, 6.2, 6200.0),
+        MANHATTAN_GRID_YAW,
+        [0.24, 0.25, 0.27, 1.0],
+        MaterialId::Concrete,
+    );
+    let fidi_land = origin.geo_to_local(GeoPoint { lat_deg: 40.710, lon_deg: -74.008, alt_m: 0.0 });
+    push(
+        DVec3::new(fidi_land.x, -3.2, fidi_land.z),
+        DVec3::new(2100.0, 6.2, 3400.0),
+        MANHATTAN_GRID_YAW,
+        [0.23, 0.24, 0.26, 1.0],
+        MaterialId::Concrete,
+    );
+    let lic_land = origin.geo_to_local(GeoPoint { lat_deg: 40.750, lon_deg: -73.944, alt_m: 0.0 });
+    push(
+        DVec3::new(lic_land.x, -3.4, lic_land.z),
+        DVec3::new(2600.0, 6.0, 4400.0),
+        MANHATTAN_GRID_YAW,
+        [0.26, 0.28, 0.27, 1.0],
+        MaterialId::Grass,
+    );
+
+    // Extra dense Midtown/Hudson Yards/East Side low-to-mid-rise infill base
+    for _ in 0..45 {
+        let lat = 40.735 + next_f() * 0.036;
+        let lon = -74.006 + next_f() * 0.034;
+        let p = origin.geo_to_local(GeoPoint { lat_deg: lat, lon_deg: lon, alt_m: 0.0 });
+        let w = 42.0 + next_f() * 52.0;
+        let d = 42.0 + next_f() * 52.0;
+        let h = 48.0 + next_f().powf(1.3) * 105.0;
+        let c = (0.36 + next_f() * 0.20) as f32;
+        push(
+            DVec3::new(p.x, h * 0.5 - 6.0, p.z),
+            DVec3::new(w, h, d),
+            MANHATTAN_GRID_YAW,
+            [c, c * 1.05, c * 1.14, 1.0],
             MaterialId::Skyscraper,
         );
     }

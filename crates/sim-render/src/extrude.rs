@@ -66,7 +66,7 @@ pub fn append_nyc_footprints(m: &mut MeshBuilder, footprints: &[BuildingPoly]) {
             }
         };
 
-        let y0 = -0.35_f32;
+        let y0 = -2.2_f32; // Deep foundation skirt so shoreline buildings never float over marsh/water
         let y1 = fp.height_m;
         let pts = fp.pts;
         let n = pts.len();
