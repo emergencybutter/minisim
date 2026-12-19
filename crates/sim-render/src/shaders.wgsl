@@ -836,3 +836,41 @@ fn vs_shadow_parked_tex(in: HeroTexIn, inst: ParkedInstIn) -> @builtin(position)
     let lv = light_vp_for(shadow_cfg.cascade_idx);
     return lv * vec4<f32>(rel_pos, 1.0);
 }
+
+// ============================================================================
+// COARSE CONTINENTAL ORTHO & COASTLINES (NE US / Great Lakes cruise corridor)
+// ============================================================================
+
+@fragment
+fn fs_region(in: OrthoOut) -> @location(0) vec4<f32> {
+    // Clamp edges smoothly so continental sheet fades cleanly into horizon haze
+    let uv = clamp(in.uv, vec2<f32>(0.002), vec2<f32>(0.998));
+    var albedo = textureSample(hero_tex, hero_sampler, uv).rgb;
+    let n = vec3<f32>(0.0, 1.0, 0.0);
+    let v = normalize(-in.rel_pos);
+    let sun = normalize(frame.sun_dir.xyz);
+    let daylight = frame.day_factor.x;
+    let dusk = frame.day_factor.y;
+
+    // Detect Great Lakes & Atlantic Ocean pixels via blue/cyan dominance for sun-glint reflections
+    let water_hint = clamp((albedo.b - max(albedo.r, albedo.g * 0.92)) * 5.2, 0.0, 1.0);
+    let refl = sky_color(reflect(-v, n));
+    let fresnel = pow(1.0 - max(dot(n, v), 0.0), 4.0) * water_hint;
+    let sun_spec = pow(max(dot(reflect(-sun, n), v), 0.0), 48.0) * water_hint * (daylight + dusk * 0.9) * 0.9;
+
+    let ndl = max(dot(n, sun), 0.0);
+    let sun_col = mix(vec3<f32>(1.0, 0.95, 0.88), vec3<f32>(1.0, 0.52, 0.24), dusk) * (daylight * 1.15 + dusk * 0.95);
+    let sky_amb = mix(vec3<f32>(0.03, 0.045, 0.085), vec3<f32>(0.24, 0.32, 0.44), daylight + dusk * 0.45);
+    var lit = albedo * (sky_amb + sun_col * ndl);
+    lit = mix(lit, refl, fresnel * 0.55) + sun_col * sun_spec;
+
+    // Smooth crisp aerial perspective haze matching clear FL280 flight deck visibility
+    let dist = length(in.rel_pos);
+    let fog_amt = 1.0 - exp(-dist * 0.0000072);
+    let fog_col = sky_color(normalize(vec3<f32>(in.rel_pos.x, max(in.rel_pos.y, 0.04), in.rel_pos.z)));
+    lit = mix(lit, fog_col, fog_amt);
+
+    // Fade in smoothly above 140 m (~460 ft) so airport 2K ortho owns takeoff/landing
+    let alt_fade = smoothstep(140.0, 580.0, frame.cam_pos.y);
+    return vec4<f32>(lit, alt_fade);
+}

@@ -236,6 +236,31 @@ fn main() {
         println!("[sim-snapshot] Saved {:30}", filename);
     }
 
+    // Render FL280 cruise snapshot over Lake Erie & NE US regional ortho
+    let region_path = Path::new("web/assets/region/ne_corridor.jpg");
+    if region_path.exists() {
+        let img = image::open(region_path).expect("decode ne_corridor.jpg").to_rgba8();
+        renderer.set_region_texture(img.width(), img.height(), img.as_raw());
+        let mut s = SimState::new();
+        s.aspect = SHOT_W as f32 / SHOT_H as f32;
+        s.time_of_day_hours = 15.6;
+        s.route_nm = 290.0; // Over Lake Erie / western NY approaching Cleveland
+        s.active_airport = sim_core::AirportId::Kdtw;
+        s.aircraft.pos = DVec3::new(0.0, 28_000.0 * 0.3048, 0.0);
+        s.aircraft.heading_deg = 262.0;
+        s.aircraft.pitch_deg = 0.0;
+        s.aircraft.on_ground = false;
+        s.orbit_yaw = -0.35;
+        s.orbit_pitch = 0.24;
+        s.orbit_dist = 64.0;
+        let rgba = renderer
+            .render_to_rgba(&s, &kdtw_scene, &actors)
+            .expect("render FL280 snapshot");
+        let img = RgbaImage::from_raw(SHOT_W, SHOT_H, rgba).expect("build FL280 img");
+        img.save(out_dir.join("11_cruise_fl280_corridor.png")).expect("save FL280 PNG");
+        println!("[sim-snapshot] Saved 11_cruise_fl280_corridor.png");
+    }
+
     let errs = renderer.error_count.load(Ordering::SeqCst);
     println!(
         "[sim-snapshot] Done in {:.2}s | contact_sheet.png ready | wgpu_errors={}",

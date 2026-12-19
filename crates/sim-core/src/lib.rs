@@ -1,7 +1,7 @@
 //! Core simulation state: C172 Skyhawk kinematics, camera modes, input, and atmosphere timing.
 
 mod route;
-pub use route::{AirportId, LGA_TO_DTW_ROUTE, ROUTE_TOTAL_NM, RouteWaypoint, sample_route};
+pub use route::{AirportId, LGA_TO_DTW_ROUTE, ROUTE_TOTAL_NM, RouteWaypoint, sample_route, sample_route_geo};
 
 use glam::{DQuat, DVec3, Mat4, Vec3};
 use sim_math::{LocalOrigin, heading_to_yaw, normalize_heading_deg};
@@ -622,7 +622,8 @@ impl SimState {
         } else {
             58.0_f32.to_radians()
         };
-        let proj = perspective_rh_zo(fov, self.aspect.max(0.2), 0.95, 32_000.0);
+        let z_far = if cam_pos.y > 400.0 { 160_000.0 } else { 32_000.0 };
+        let proj = perspective_rh_zo(fov, self.aspect.max(0.2), 0.95, z_far);
         (cam_pos, view, proj)
     }
 

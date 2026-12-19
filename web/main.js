@@ -1,4 +1,4 @@
-import init, { MiniSim } from "./pkg/sim_web.js?v=35";
+import init, { MiniSim } from "./pkg/sim_web.js?v=36";
 
 const canvas = document.getElementById("sim-canvas");
 const overlay = document.getElementById("status-overlay");
@@ -79,7 +79,7 @@ async function boot() {
   }
 
   try {
-    await init({ module_or_path: "./pkg/sim_web_bg.wasm?v=35" });
+    await init({ module_or_path: "./pkg/sim_web_bg.wasm?v=36" });
     syncCanvasSize(null);
     const sim = await MiniSim.create(canvas);
     syncCanvasSize(sim);
@@ -130,6 +130,25 @@ async function boot() {
     }
     loadAirportOrtho("KLGA");
     loadAirportOrtho("KDTW");
+
+    // Load coarse NE US / Great Lakes continental ortho for FL280 cruise (NY -> PA -> Lake Erie -> DTW)
+    (async () => {
+      try {
+        const res = await fetch("./assets/region/ne_corridor.jpg?v=1");
+        if (!res.ok) return;
+        const bmp = await createImageBitmap(await res.blob());
+        const off = document.createElement("canvas");
+        off.width = bmp.width;
+        off.height = bmp.height;
+        const ctx = off.getContext("2d");
+        ctx.drawImage(bmp, 0, 0);
+        const img = ctx.getImageData(0, 0, bmp.width, bmp.height);
+        bmp.close();
+        sim.set_region_texture(img.width, img.height, img.data);
+      } catch (e) {
+        console.warn("Regional ortho load skipped:", e);
+      }
+    })();
 
     // Load CC BY 4.0 textured amvlab A320.glb hero aircraft (decodes embedded JPEG via createImageBitmap)
     (async () => {

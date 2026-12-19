@@ -191,6 +191,10 @@ pub struct RendererCore {
     parked_inst_vb: wgpu::Buffer,
     parked_spots: Vec<(f32, f32, f32)>,
     scratch_parked: Vec<ParkedAirlinerInstance>,
+    region_pipeline: wgpu::RenderPipeline,
+    region_bg: wgpu::BindGroup,
+    region_vb: wgpu::Buffer,
+    has_region: bool,
     ortho_bounds: [f32; 4],
     is_kdtw: bool,
 
@@ -690,6 +694,29 @@ impl RendererCore {
             &device, "csm-parked-tex", &csm_layout, &shader, "vs_shadow_parked_tex",
             &[Some(hero_tex_vert_layout), Some(parked_inst_layout)],
         );
+        let region_pipeline = make_color_pipeline_blended(
+            &device, "region-ortho", &hero_tex_layout, &shader, "vs_ortho", "fs_region",
+            &[Some(wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<OrthoVertex>() as u64,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2],
+            })],
+            HDR_FORMAT, false, wgpu::CompareFunction::LessEqual,
+        );
+        let region_vb = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("region-vb"),
+            size: (6 * std::mem::size_of::<OrthoVertex>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let region_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("region-bg"),
+            layout: &hero_tex_bgl,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&hero_placeholder) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&hero_tex_sampler) },
+            ],
+        });
         let parked_spots = airliners::klga_parked_airliner_spots();
         let parked_inst_vb = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("parked-inst-vb"),
@@ -828,6 +855,10 @@ impl RendererCore {
             parked_inst_vb,
             parked_spots,
             scratch_parked: Vec::with_capacity(64),
+            region_pipeline,
+            region_bg,
+            region_vb,
+            has_region: false,
             ortho_bounds: [ORTHO_MIN_X, ORTHO_MAX_X, ORTHO_MIN_Z, ORTHO_MAX_Z],
             is_kdtw: false,
             cube_vb,
@@ -963,6 +994,23 @@ impl RendererCore {
         self.is_kdtw = kdtw;
     }
 
+    /// Uploads the coarse NE US / Great Lakes regional satellite ortho for FL280 cruise.
+    pub fn set_region_texture(&mut self, width: u32, height: u32, rgba: &[u8]) {
+        if width == 0 || height == 0 || rgba.len() < (width * height * 4) as usize {
+            return;
+        }
+        let view = create_rgba_texture(&self.device, &self.queue, width, height, rgba);
+        self.region_bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("region-bg"),
+            layout: &self.hero_tex_bgl,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.hero_tex_sampler) },
+            ],
+        });
+        self.has_region = true;
+    }
+
     pub fn resize_depth(&mut self, width: u32, height: u32) {
         if width == 0 || height == 0 {
             return;
@@ -1053,6 +1101,39 @@ impl RendererCore {
             OrthoVertex { rel_pos: [ox0, oy, oz1], uv: [0.0, 1.0] },
         ];
         self.queue.write_buffer(&self.ortho_vb, 0, bytemuck::cast_slice(&ortho_verts));
+
+        // Update coarse continental NE US / Great Lakes sheet anchored to live KLGA->KDTW route lat/lon!
+        if self.has_region {
+            let (lat_deg, lon_deg) = sim_core::sample_route_geo(sim.route_nm);
+            // Actual Esri ne_corridor.jpg extent: lon [-84.6, -72.6], lat [38.7, 44.7]
+            const R_LON_MIN: f64 = -84.6;
+            const R_LON_MAX: f64 = -72.6;
+            const R_LAT_MIN: f64 = 38.7;
+            const R_LAT_MAX: f64 = 44.7;
+            let half_m = 135_000.0_f64;
+            let cos_lat = lat_deg.to_radians().cos().max(0.2);
+            let d_lon = half_m / (111_320.0 * cos_lat);
+            let d_lat = half_m / 111_132.0;
+            let u0 = ((lon_deg - d_lon - R_LON_MIN) / (R_LON_MAX - R_LON_MIN)) as f32;
+            let u1 = ((lon_deg + d_lon - R_LON_MIN) / (R_LON_MAX - R_LON_MIN)) as f32;
+            let v0 = ((R_LAT_MAX - (lat_deg + d_lat)) / (R_LAT_MAX - R_LAT_MIN)) as f32;
+            let v1 = ((R_LAT_MAX - (lat_deg - d_lat)) / (R_LAT_MAX - R_LAT_MIN)) as f32;
+            let ry = -12.0 - cam_pos.y as f32;
+            let hm = half_m as f32;
+            let rx0 = -hm;
+            let rx1 = hm;
+            let rz0 = -hm;
+            let rz1 = hm;
+            let region_verts: [OrthoVertex; 6] = [
+                OrthoVertex { rel_pos: [rx0, ry, rz0], uv: [u0, v0] },
+                OrthoVertex { rel_pos: [rx1, ry, rz0], uv: [u1, v0] },
+                OrthoVertex { rel_pos: [rx1, ry, rz1], uv: [u1, v1] },
+                OrthoVertex { rel_pos: [rx0, ry, rz0], uv: [u0, v0] },
+                OrthoVertex { rel_pos: [rx1, ry, rz1], uv: [u1, v1] },
+                OrthoVertex { rel_pos: [rx0, ry, rz1], uv: [u0, v1] },
+            ];
+            self.queue.write_buffer(&self.region_vb, 0, bytemuck::cast_slice(&region_verts));
+        }
 
         // Collect static + dynamic box instances
         self.scratch_instances.clear();
@@ -1265,10 +1346,20 @@ impl RendererCore {
             pass.set_pipeline(&self.sky_pipeline);
             pass.draw(0..3, 0..1);
 
-            // 2. Animated bay water
-            pass.set_pipeline(&self.water_pipeline);
-            pass.set_vertex_buffer(0, self.water_vb.slice(..));
-            pass.draw(0..6, 0..1);
+            // 2. Animated bay water (hidden at high cruise altitude so regional Great Lakes/ocean ortho shows!)
+            if !(self.has_region && cam_pos.y > 420.0) {
+                pass.set_pipeline(&self.water_pipeline);
+                pass.set_vertex_buffer(0, self.water_vb.slice(..));
+                pass.draw(0..6, 0..1);
+            }
+
+            // 2b. Coarse continental NE US / Great Lakes ortho & coastlines (fades in smoothly above 460 ft)
+            if self.has_region && cam_pos.y > 140.0 {
+                pass.set_pipeline(&self.region_pipeline);
+                pass.set_bind_group(2, &self.region_bg, &[]);
+                pass.set_vertex_buffer(0, self.region_vb.slice(..));
+                pass.draw(0..6, 0..1);
+            }
 
             // 3. Real 2K USGS KLGA orthoimagery ground sheet (if loaded)
             if self.has_ortho {
@@ -1790,6 +1881,10 @@ impl Renderer {
         self.core.set_ortho_texture(width, height, rgba);
     }
 
+    pub fn set_region_texture(&mut self, width: u32, height: u32, rgba: &[u8]) {
+        self.core.set_region_texture(width, height, rgba);
+    }
+
     pub fn set_hero_aircraft_glb_textured(
         &mut self,
         glb_bytes: &[u8],
@@ -1936,6 +2031,10 @@ impl OffscreenRenderer {
 
     pub fn set_ortho_texture(&mut self, width: u32, height: u32, rgba: &[u8]) {
         self.core.set_ortho_texture(width, height, rgba);
+    }
+
+    pub fn set_region_texture(&mut self, width: u32, height: u32, rgba: &[u8]) {
+        self.core.set_region_texture(width, height, rgba);
     }
 
     pub fn set_hero_aircraft_glb_textured(
