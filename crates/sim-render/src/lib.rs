@@ -1058,9 +1058,11 @@ impl RendererCore {
                 sim_airport::KDTW_ORTHO_MIN_Z,
                 sim_airport::KDTW_ORTHO_MAX_Z,
             ];
+            self.parked_spots = airliners::kdtw_parked_airliner_spots();
             kdtw_scene::build_kdtw_landmarks_mesh()
         } else {
             self.ortho_bounds = [ORTHO_MIN_X, ORTHO_MAX_X, ORTHO_MIN_Z, ORTHO_MAX_Z];
+            self.parked_spots = airliners::klga_parked_airliner_spots();
             build_klga_landmarks_mesh()
         };
         self.landmarks_vb = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -1279,7 +1281,7 @@ impl RendererCore {
         }
 
         self.scratch_parked.clear();
-        if !self.is_kdtw && self.has_hero_tex {
+        if self.has_hero_tex {
             for &(px, pz, pyaw) in &self.parked_spots {
                 let rel = DVec3::new(px as f64, 6.25, pz as f64) - cam_pos;
                 self.scratch_parked.push(ParkedAirlinerInstance {

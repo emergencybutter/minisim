@@ -3,6 +3,7 @@
 //! Coordinates are local `f64` meters relative to KLGA center (+X East, +Y Up, +Z South).
 //! Field deck elevation is Y = 0.0; Bowery Bay / Flushing Bay water sits at Y = -6.4 m.
 
+mod detroit_skyline;
 mod kdtw_data;
 pub use kdtw_data::{KDTW_ORTHO_MAX_X, KDTW_ORTHO_MAX_Z, KDTW_ORTHO_MIN_X, KDTW_ORTHO_MIN_Z};
 mod nyc_skyline;
@@ -160,6 +161,23 @@ impl KlgaScene {
             size: 1.6,
             emissive_strength: 9.5,
         });
+        // Real Downtown Detroit & Windsor skyline + Ambassador & Gordie Howe Bridges
+        detroit_skyline::build_detroit_skyline(&mut s.boxes, &mut s.lights);
+        // McNamara & Evans apron high-mast floodlights for rich dusk/night arrival atmosphere
+        let mast_coords: &[(f64, f64)] = &[
+            (-260.0, -700.0), (-220.0, -350.0), (-180.0, 0.0), (-140.0, 350.0),
+            (-100.0, 700.0), (-60.0, 1000.0), (220.0, -1080.0), (310.0, -780.0),
+            (380.0, -480.0), (420.0, -180.0),
+        ];
+        for &(mx, mz) in mast_coords {
+            s.push_box(DVec3::new(mx, 14.0, mz), DVec3::new(0.8, 28.0, 0.8), 0.0, [0.42, 0.44, 0.48, 1.0], 0.45, 0.65, MaterialId::Steel);
+            s.lights.push(LightFixture {
+                pos: DVec3::new(mx, 28.8, mz),
+                color: [1.0, 0.90, 0.72],
+                size: 1.8,
+                emissive_strength: 11.0,
+            });
+        }
         s
     }
 

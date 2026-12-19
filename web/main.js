@@ -1,4 +1,4 @@
-import init, { MiniSim } from "./pkg/sim_web.js?v=38";
+import init, { MiniSim } from "./pkg/sim_web.js?v=39";
 
 const canvas = document.getElementById("sim-canvas");
 const overlay = document.getElementById("status-overlay");
@@ -48,6 +48,8 @@ const hudFps = document.getElementById("hud-fps");
 const hudIcao = document.getElementById("hud-icao");
 const hudWarp = document.getElementById("hud-warp");
 const hudFix = document.getElementById("hud-fix");
+const hudRouteBar = document.getElementById("hud-route-bar");
+const hudNm = document.getElementById("hud-nm");
 
 const todSlider = document.getElementById("tod-slider");
 const todReadout = document.getElementById("tod-readout");
@@ -79,7 +81,7 @@ async function boot() {
   }
 
   try {
-    await init({ module_or_path: "./pkg/sim_web_bg.wasm?v=38" });
+    await init({ module_or_path: "./pkg/sim_web_bg.wasm?v=39" });
     syncCanvasSize(null);
     const sim = await MiniSim.create(canvas);
     syncCanvasSize(sim);
@@ -364,7 +366,12 @@ async function boot() {
       }
       if (hudFix) {
         const rem = Math.round(sim.route_nm_remaining());
-        hudFix.textContent = `${sim.next_fix()} · ${rem}NM`;
+        hudFix.textContent = `${sim.next_fix()}`;
+        if (hudNm) hudNm.textContent = `${rem} NM`;
+        if (hudRouteBar) {
+          const pct = Math.max(0, Math.min(100, ((436 - rem) / 436) * 100));
+          hudRouteBar.style.width = `${pct.toFixed(1)}%`;
+        }
       }
 
       requestAnimationFrame(frame);

@@ -864,6 +864,17 @@ fn fs_region(in: OrthoOut) -> @location(0) vec4<f32> {
     var lit = albedo * (sky_amb + sun_col * ndl);
     lit = mix(lit, refl, fresnel * 0.55) + sun_col * sun_spec;
 
+    // Scattered high-altitude undercast cumulus wisps when cruising above ~FL140
+    let cloud_alt = smoothstep(3800.0, 6800.0, frame.cam_pos.y);
+    if (cloud_alt > 0.01) {
+        let cu_uv = in.uv * 28.0 + vec2<f32>(frame.day_factor.z * 0.012, -frame.day_factor.z * 0.005);
+        let warp = vec2<f32>(fbm5(cu_uv * 0.65), fbm5(cu_uv * 0.65 + vec2<f32>(4.2, 1.7)));
+        let puff = smoothstep(0.54, 0.78, fbm5(cu_uv + warp * 0.85));
+        let c_col = mix(vec3<f32>(0.22, 0.28, 0.40), vec3<f32>(0.98, 0.96, 0.94), daylight)
+                  + vec3<f32>(0.28, 0.14, 0.04) * dusk;
+        lit = mix(lit, c_col, puff * cloud_alt * 0.46);
+    }
+
     // Smooth crisp aerial perspective haze matching clear FL280 flight deck visibility
     let dist = length(in.rel_pos);
     let fog_amt = 1.0 - exp(-dist * 0.0000072);

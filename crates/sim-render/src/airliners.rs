@@ -59,6 +59,39 @@ pub fn klga_parked_airliner_spots() -> Vec<(f32, f32, f32)> {
     out
 }
 
+/// Returns `(x, z, yaw_rad)` for parked Delta/partner airliners along KDTW McNamara & Evans concourses.
+pub fn kdtw_parked_airliner_spots() -> Vec<(f32, f32, f32)> {
+    let mut out = Vec::with_capacity(48);
+    let mcn_xf = Mat4::from_translation(Vec3::new(-40.0, 0.0, 380.0))
+        * Mat4::from_rotation_y((-28.7_f32).to_radians());
+    let base_yaw = (-28.7_f32).to_radians();
+
+    // Concourse A west side (nose facing +X toward concourse)
+    for i in 0..14 {
+        let z = -640.0 + i as f32 * 96.0;
+        let p = mcn_xf.transform_point3(Vec3::new(-56.0, 0.0, z));
+        out.push((p.x, p.z, base_yaw - std::f32::consts::FRAC_PI_2));
+    }
+    // Concourse A east side (avoiding central departure hall z=-130..130)
+    for i in 0..12 {
+        let z = -640.0 + i as f32 * 112.0;
+        if z > -150.0 && z < 150.0 {
+            continue;
+        }
+        let p = mcn_xf.transform_point3(Vec3::new(56.0, 0.0, z));
+        out.push((p.x, p.z, base_yaw + std::f32::consts::FRAC_PI_2));
+    }
+    // Concourses B/C both sides
+    for i in 0..7 {
+        let z = -420.0 + i as f32 * 94.0;
+        let pw = mcn_xf.transform_point3(Vec3::new(-214.0, 0.0, z));
+        out.push((pw.x, pw.z, base_yaw - std::f32::consts::FRAC_PI_2));
+        let pe = mcn_xf.transform_point3(Vec3::new(-116.0, 0.0, z));
+        out.push((pe.x, pe.z, base_yaw + std::f32::consts::FRAC_PI_2));
+    }
+    out
+}
+
 pub fn append_parked_airliners_and_signs(m: &mut MeshBuilder) {
     // 1. ALL 241 real lighted taxiway signs from KLGA_apt.dat (mandatory red vs. direction yellow)
     for &(sx, sz, hdg_deg, is_mandatory) in ALL_APT_SIGNS {

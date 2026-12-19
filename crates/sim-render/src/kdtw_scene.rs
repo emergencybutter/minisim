@@ -93,6 +93,20 @@ pub fn build_kdtw_landmarks_mesh() -> MeshBuilder {
     // Iconic underground tunnel connector plaza deck
     m.add_box_xform(mcn_xf * Mat4::from_translation(Vec3::new(185.0, 12.0, -40.0)), Vec3::new(110.0, 24.0, 420.0), concrete, 0.78, 0.08, MaterialId::Concrete);
 
+    // Modular jetways snapping out from Concourse A west & east sides toward parked airliners
+    let jetway_col = [0.76, 0.77, 0.79, 1.0];
+    for i in 0..14 {
+        let z = -640.0 + i as f32 * 96.0;
+        m.add_box_xform(mcn_xf * Mat4::from_translation(Vec3::new(-30.0, 5.2, z)), Vec3::new(22.0, 3.2, 3.4), jetway_col, 0.58, 0.28, MaterialId::TerminalFacade);
+    }
+    for i in 0..12 {
+        let z = -640.0 + i as f32 * 112.0;
+        if z > -150.0 && z < 150.0 {
+            continue;
+        }
+        m.add_box_xform(mcn_xf * Mat4::from_translation(Vec3::new(30.0, 5.2, z)), Vec3::new(22.0, 3.2, 3.4), jetway_col, 0.58, 0.28, MaterialId::TerminalFacade);
+    }
+
     // 3. Sculpted Evans Terminal (North Terminal, Concourse D)
     let ev_xf = Mat4::from_translation(Vec3::new(450.0, 0.0, -1420.0)) * Mat4::from_rotation_y((-28.7_f32).to_radians());
     m.add_box_xform(ev_xf * Mat4::from_translation(Vec3::new(0.0, 10.0, 0.0)), Vec3::new(38.0, 20.0, 760.0), glass, 0.16, 0.52, MaterialId::GlassTerminal);
