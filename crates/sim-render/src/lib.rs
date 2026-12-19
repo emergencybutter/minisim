@@ -93,6 +93,13 @@ struct OrthoVertex {
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
+struct ParkedAirlinerInstance {
+    rel_pos: [f32; 3],
+    yaw_rad: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
 struct BoxInstance {
     rel_center: [f32; 3],
     mat_id: u32,
@@ -164,12 +171,14 @@ pub struct RendererCore {
     mesh_static_pipeline: wgpu::RenderPipeline,
     mesh_c172_pipeline: wgpu::RenderPipeline,
     hero_tex_pipeline: wgpu::RenderPipeline,
+    parked_tex_pipeline: wgpu::RenderPipeline,
     vat_pipeline: wgpu::RenderPipeline,
 
     csm_box_pipeline: wgpu::RenderPipeline,
     csm_mesh_static_pipeline: wgpu::RenderPipeline,
     csm_c172_pipeline: wgpu::RenderPipeline,
     csm_hero_tex_pipeline: wgpu::RenderPipeline,
+    csm_parked_tex_pipeline: wgpu::RenderPipeline,
     csm_vat_pipeline: wgpu::RenderPipeline,
 
     hero_tex_bgl: wgpu::BindGroupLayout,
@@ -179,6 +188,9 @@ pub struct RendererCore {
     hero_tex_ib: Option<wgpu::Buffer>,
     hero_tex_index_count: u32,
     has_hero_tex: bool,
+    parked_inst_vb: wgpu::Buffer,
+    parked_spots: Vec<(f32, f32, f32)>,
+    scratch_parked: Vec<ParkedAirlinerInstance>,
     ortho_bounds: [f32; 4],
     is_kdtw: bool,
 
@@ -662,8 +674,29 @@ impl RendererCore {
         );
         let csm_hero_tex_pipeline = make_depth_pipeline(
             &device, "csm-hero-tex", &csm_layout, &shader, "vs_shadow_hero_tex",
-            &[Some(hero_tex_vert_layout)],
+            &[Some(hero_tex_vert_layout.clone())],
         );
+        let parked_inst_layout = wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<ParkedAirlinerInstance>() as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &wgpu::vertex_attr_array![3 => Float32x3, 4 => Float32],
+        };
+        let parked_tex_pipeline = make_color_pipeline(
+            &device, "parked-tex", &hero_tex_layout, &shader, "vs_parked_tex", "fs_hero_tex",
+            &[Some(hero_tex_vert_layout.clone()), Some(parked_inst_layout.clone())],
+            HDR_FORMAT, None, true, wgpu::CompareFunction::Less,
+        );
+        let csm_parked_tex_pipeline = make_depth_pipeline(
+            &device, "csm-parked-tex", &csm_layout, &shader, "vs_shadow_parked_tex",
+            &[Some(hero_tex_vert_layout), Some(parked_inst_layout)],
+        );
+        let parked_spots = airliners::klga_parked_airliner_spots();
+        let parked_inst_vb = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("parked-inst-vb"),
+            size: (64 * std::mem::size_of::<ParkedAirlinerInstance>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
 
         let csm_box_pipeline = make_depth_pipeline(&device, "csm-box", &csm_layout, &shader, "vs_shadow_box", &[Some(cube_layout), Some(inst_layout)]);
         let csm_mesh_static_pipeline = make_depth_pipeline(&device, "csm-mesh-static", &csm_layout, &shader, "vs_shadow_mesh_static", &[Some(mesh_layout.clone())]);
@@ -777,11 +810,13 @@ impl RendererCore {
             mesh_static_pipeline,
             mesh_c172_pipeline,
             hero_tex_pipeline,
+            parked_tex_pipeline,
             vat_pipeline,
             csm_box_pipeline,
             csm_mesh_static_pipeline,
             csm_c172_pipeline,
             csm_hero_tex_pipeline,
+            csm_parked_tex_pipeline,
             csm_vat_pipeline,
             hero_tex_bgl,
             hero_tex_bg,
@@ -790,6 +825,9 @@ impl RendererCore {
             hero_tex_ib: None,
             hero_tex_index_count: 0,
             has_hero_tex: false,
+            parked_inst_vb,
+            parked_spots,
+            scratch_parked: Vec::with_capacity(64),
             ortho_bounds: [ORTHO_MIN_X, ORTHO_MAX_X, ORTHO_MIN_Z, ORTHO_MAX_Z],
             is_kdtw: false,
             cube_vb,
@@ -1042,6 +1080,20 @@ impl RendererCore {
             self.scratch_boxes = dyn_boxes;
         }
 
+        self.scratch_parked.clear();
+        if !self.is_kdtw && self.has_hero_tex {
+            for &(px, pz, pyaw) in &self.parked_spots {
+                let rel = DVec3::new(px as f64, 6.25, pz as f64) - cam_pos;
+                self.scratch_parked.push(ParkedAirlinerInstance {
+                    rel_pos: rel.as_vec3().to_array(),
+                    yaw_rad: pyaw,
+                });
+            }
+            if !self.scratch_parked.is_empty() {
+                self.queue.write_buffer(&self.parked_inst_vb, 0, bytemuck::cast_slice(&self.scratch_parked));
+            }
+        }
+
         // Exterior lights + contact shadow (propeller suppressed when A320.glb is loaded)
         self.emit_c172_extras(sim, cam_pos);
 
@@ -1148,6 +1200,13 @@ impl RendererCore {
                 sp.set_vertex_buffer(0, vb.slice(..));
                 sp.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
                 sp.draw_indexed(0..self.hero_tex_index_count, 0, 0..1);
+                if !self.scratch_parked.is_empty() {
+                    sp.set_pipeline(&self.csm_parked_tex_pipeline);
+                    sp.set_vertex_buffer(0, vb.slice(..));
+                    sp.set_vertex_buffer(1, self.parked_inst_vb.slice(..));
+                    sp.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
+                    sp.draw_indexed(0..self.hero_tex_index_count, 0, 0..self.scratch_parked.len() as u32);
+                }
             } else {
                 sp.set_pipeline(&self.csm_c172_pipeline);
                 sp.set_vertex_buffer(0, self.c172_vb.slice(..));
@@ -1240,6 +1299,14 @@ impl RendererCore {
                 pass.set_vertex_buffer(0, vb.slice(..));
                 pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..self.hero_tex_index_count, 0, 0..1);
+                if !self.scratch_parked.is_empty() {
+                    pass.set_pipeline(&self.parked_tex_pipeline);
+                    pass.set_bind_group(2, &self.hero_tex_bg, &[]);
+                    pass.set_vertex_buffer(0, vb.slice(..));
+                    pass.set_vertex_buffer(1, self.parked_inst_vb.slice(..));
+                    pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..self.hero_tex_index_count, 0, 0..self.scratch_parked.len() as u32);
+                }
             } else {
                 pass.set_pipeline(&self.mesh_c172_pipeline);
                 pass.set_vertex_buffer(0, self.c172_vb.slice(..));

@@ -5,6 +5,7 @@ pub struct AptGate {
     pub x: f32,
     pub z: f32,
     pub hdg_deg: f32,
+    #[allow(dead_code)]
     pub airline_idx: u8,
 }
 

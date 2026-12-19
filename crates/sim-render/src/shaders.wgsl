@@ -801,3 +801,31 @@ fn fs_hero_tex(in: HeroTexOut) -> @location(0) vec4<f32> {
     let lit = shade_pbr(in.rel_pos, in.world_pos, in.normal, albedo, 0.24, 0.30, 10u);
     return vec4<f32>(lit, 1.0);
 }
+
+struct ParkedInstIn {
+    @location(3) inst_rel_pos: vec3<f32>,
+    @location(4) inst_yaw: f32,
+};
+
+@vertex
+fn vs_parked_tex(in: HeroTexIn, inst: ParkedInstIn) -> HeroTexOut {
+    let rotated = rot_euler(in.local_pos, inst.inst_yaw, 0.0, 0.0);
+    let rel_pos = inst.inst_rel_pos + rotated;
+    let n_rot = normalize(rot_euler(in.normal, inst.inst_yaw, 0.0, 0.0));
+
+    var out: HeroTexOut;
+    out.pos = frame.view_proj * vec4<f32>(rel_pos, 1.0);
+    out.rel_pos = rel_pos;
+    out.world_pos = rel_pos + frame.cam_pos.xyz;
+    out.normal = n_rot;
+    out.uv = in.uv;
+    return out;
+}
+
+@vertex
+fn vs_shadow_parked_tex(in: HeroTexIn, inst: ParkedInstIn) -> @builtin(position) vec4<f32> {
+    let rotated = rot_euler(in.local_pos, inst.inst_yaw, 0.0, 0.0);
+    let rel_pos = inst.inst_rel_pos + rotated;
+    let lv = light_vp_for(shadow_cfg.cascade_idx);
+    return lv * vec4<f32>(rel_pos, 1.0);
+}
