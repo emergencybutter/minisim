@@ -217,137 +217,226 @@ impl MeshBuilder {
 
 /// Builds a high-detail Cessna 172 Skyhawk local-space mesh (-Z forward, +Y up, tire bottom at -1.42 m).
 pub fn build_c172_mesh() -> MeshBuilder {
+    // Detailed smooth-shaded American Airlines-inspired Airbus A320-200 (37.6 m x 35.8 m)
     let mut m = MeshBuilder::new();
-    let white = [0.95, 0.96, 0.97, 1.0];
-    let red = [0.88, 0.22, 0.14, 1.0];
-    let cyan = [0.06, 0.62, 0.84, 1.0];
-    let glass = [0.12, 0.22, 0.32, 1.0];
-    let steel = [0.76, 0.78, 0.82, 1.0];
+    let silver = [0.80, 0.82, 0.85, 1.0];      // Signature AA pearlescent silver-gray
+    let belly_gray = [0.64, 0.67, 0.71, 1.0];  // Slightly darker wing-box fairing & belly
+    let wing_gray = [0.76, 0.78, 0.81, 1.0];
+    let aa_navy = [0.06, 0.14, 0.34, 1.0];
+    let aa_blue = [0.10, 0.30, 0.66, 1.0];
+    let aa_red = [0.80, 0.12, 0.12, 1.0];
+    let white = [0.95, 0.96, 0.98, 1.0];
+    let glass = [0.08, 0.14, 0.22, 1.0];
+    let steel = [0.68, 0.71, 0.75, 1.0];
+    let dark_metal = [0.14, 0.15, 0.18, 1.0];
     let tire = [0.08, 0.08, 0.09, 1.0];
 
-    // Sculpted fuselage stations (nose cowling -> cabin -> tapered tailcone)
+    // 1. Smooth cylindrical fuselage (24 segments) with tapered nose & tailcone (-Z forward)
+    // Radome tip
     m.add_tapered_tube(
-        Vec3::new(0.0, -0.05, -2.55),
-        Vec3::new(0.46, 0.40, 0.0),
-        Vec3::new(0.0, -0.02, -1.35),
-        Vec3::new(0.62, 0.56, 0.0),
-        14, white, 0.22, 0.18, MaterialId::Painted, true,
+        Vec3::new(0.0, -0.35, -18.8),
+        Vec3::new(0.18, 0.18, 0.0),
+        Vec3::new(0.0, -0.18, -17.6),
+        Vec3::new(0.95, 0.92, 0.0),
+        20, silver, 0.20, 0.32, MaterialId::Painted, true,
     );
-    // Chrome spinner cone
+    // Forward nose slope up to cockpit brow
     m.add_tapered_tube(
-        Vec3::new(0.0, -0.05, -2.98),
-        Vec3::new(0.03, 0.03, 0.0),
-        Vec3::new(0.0, -0.05, -2.55),
-        Vec3::new(0.20, 0.20, 0.0),
-        12, steel, 0.16, 0.85, MaterialId::Steel, true,
+        Vec3::new(0.0, -0.18, -17.6),
+        Vec3::new(0.95, 0.92, 0.0),
+        Vec3::new(0.0, 0.0, -14.2),
+        Vec3::new(1.96, 2.04, 0.0),
+        24, silver, 0.20, 0.34, MaterialId::Painted, false,
     );
-    // Main cabin body
+    // Main constant-section cabin cylinder
     m.add_tapered_tube(
-        Vec3::new(0.0, -0.02, -1.35),
-        Vec3::new(0.64, 0.68, 0.0),
-        Vec3::new(0.0, 0.08, 1.25),
-        Vec3::new(0.60, 0.66, 0.0),
-        14, white, 0.24, 0.18, MaterialId::Painted, false,
+        Vec3::new(0.0, 0.0, -14.2),
+        Vec3::new(1.96, 2.04, 0.0),
+        Vec3::new(0.0, 0.0, 8.8),
+        Vec3::new(1.96, 2.04, 0.0),
+        24, silver, 0.20, 0.34, MaterialId::Painted, false,
     );
-    // Tapered rear tailcone
+    // Tapered aft tailcone rising slightly for tailstrike clearance
     m.add_tapered_tube(
-        Vec3::new(0.0, 0.08, 1.25),
-        Vec3::new(0.60, 0.66, 0.0),
-        Vec3::new(0.0, 0.30, 4.45),
-        Vec3::new(0.14, 0.22, 0.0),
-        12, white, 0.24, 0.18, MaterialId::Painted, true,
+        Vec3::new(0.0, 0.0, 8.8),
+        Vec3::new(1.96, 2.04, 0.0),
+        Vec3::new(0.0, 0.65, 16.5),
+        Vec3::new(0.68, 0.78, 0.0),
+        20, silver, 0.20, 0.34, MaterialId::Painted, false,
+    );
+    // APU exhaust tip
+    m.add_tapered_tube(
+        Vec3::new(0.0, 0.65, 16.5),
+        Vec3::new(0.68, 0.78, 0.0),
+        Vec3::new(0.0, 0.85, 18.8),
+        Vec3::new(0.22, 0.26, 0.0),
+        14, dark_metal, 0.38, 0.75, MaterialId::Steel, true,
     );
 
-    // Classic side livery stripes
+    // Subtle contoured belly wing-root fairing (tucked cleanly under cylindrical fuselage)
+    m.add_tapered_tube(
+        Vec3::new(0.0, -1.48, -5.2),
+        Vec3::new(1.15, 0.58, 0.0),
+        Vec3::new(0.0, -1.42, 3.8),
+        Vec3::new(1.45, 0.72, 0.0),
+        16, belly_gray, 0.30, 0.24, MaterialId::Painted, true,
+    );
+
+    // 2. Signature AA cockpit windshield mask + cabin windows along both sides
+    m.add_box_xform(
+        Mat4::from_translation(Vec3::new(0.0, 0.78, -15.35)) * Mat4::from_rotation_x(0.42),
+        Vec3::new(2.05, 0.52, 0.95),
+        glass, 0.06, 0.78, MaterialId::GlassTerminal,
+    );
     for side in [-1.0_f32, 1.0_f32] {
-        m.add_box(Vec3::new(side * 0.63, -0.06, -0.1), Vec3::new(0.04, 0.18, 3.8), red, 0.26, 0.22, MaterialId::Painted);
-        m.add_box(Vec3::new(side * 0.63, -0.20, 0.2), Vec3::new(0.04, 0.08, 4.2), cyan, 0.26, 0.22, MaterialId::Painted);
+        // Side cockpit window
+        m.add_box(Vec3::new(side * 1.48, 0.78, -14.5), Vec3::new(0.32, 0.56, 1.65), glass, 0.06, 0.78, MaterialId::GlassTerminal);
+        // Cabin passenger window line
+        m.add_box(Vec3::new(side * 1.95, 0.42, -2.2), Vec3::new(0.08, 0.38, 22.8), glass, 0.08, 0.70, MaterialId::GlassTerminal);
+        // Crisp AA red/blue forward accent stripe
+        m.add_box(Vec3::new(side * 1.96, 0.02, -9.2), Vec3::new(0.06, 0.20, 6.2), aa_red, 0.22, 0.26, MaterialId::Painted);
+        m.add_box(Vec3::new(side * 1.96, -0.18, -8.5), Vec3::new(0.06, 0.14, 7.6), aa_blue, 0.22, 0.26, MaterialId::Painted);
     }
 
-    // Wrap-around cockpit windshield & side windows
-    m.add_box_xform(
-        Mat4::from_translation(Vec3::new(0.0, 0.42, -0.92)) * Mat4::from_rotation_x(-0.52),
-        Vec3::new(1.06, 0.56, 0.12),
-        glass, 0.08, 0.72, MaterialId::GlassTerminal,
-    );
-    m.add_box(Vec3::new(0.0, 0.44, 0.18), Vec3::new(1.22, 0.44, 1.75), glass, 0.08, 0.72, MaterialId::GlassTerminal);
-
-    // High cambered airfoil wings (11.0 m wingspan!) with dihedral
-    m.add_wing_section(Vec3::new(0.5, 0.68, -0.35), 1.56, 0.22, Vec3::new(5.55, 0.84, -0.30), 1.12, 0.14, white, 0.24, 0.16, MaterialId::Painted);
-    m.add_wing_section(Vec3::new(-0.5, 0.68, -0.35), 1.56, 0.22, Vec3::new(-5.55, 0.84, -0.30), 1.12, 0.14, white, 0.24, 0.16, MaterialId::Painted);
-    // Wing accent stripes
+    // 3. Swept main wings (35.8 m wingspan) with dihedral & curved upward sharklets
     for side in [-1.0_f32, 1.0_f32] {
-        m.add_box(Vec3::new(side * 3.1, 0.85, -0.25), Vec3::new(4.8, 0.03, 0.24), cyan, 0.24, 0.22, MaterialId::Painted);
-        m.add_box(Vec3::new(side * 5.55, 0.84, -0.30), Vec3::new(0.18, 0.10, 1.08), red, 0.24, 0.22, MaterialId::Painted);
-        // Angled wing struts
-        m.add_tapered_tube(
-            Vec3::new(side * 0.56, -0.44, -0.25),
-            Vec3::new(0.045, 0.065, 0.0),
-            Vec3::new(side * 2.85, 0.74, -0.25),
-            Vec3::new(0.045, 0.065, 0.0),
-            8, steel, 0.34, 0.45, MaterialId::Steel, true,
+        // Inner wing root -> mid
+        m.add_wing_section(
+            Vec3::new(side * 1.6, -1.15, -2.8), 6.4, 0.72,
+            Vec3::new(side * 8.6, -0.58, 0.2), 4.2, 0.44,
+            wing_gray, 0.26, 0.30, MaterialId::Painted,
         );
+        // Outer wing -> tip
+        m.add_wing_section(
+            Vec3::new(side * 8.6, -0.58, 0.2), 4.2, 0.44,
+            Vec3::new(side * 17.6, 0.38, 4.4), 1.75, 0.20,
+            wing_gray, 0.26, 0.30, MaterialId::Painted,
+        );
+        // Wingtip sharklet (AA navy + red trim)
+        let wl_xf = Mat4::from_translation(Vec3::new(side * 17.75, 1.48, 4.85))
+            * Mat4::from_rotation_z(-side * 0.18)
+            * Mat4::from_rotation_x(0.28);
+        m.add_box_xform(wl_xf, Vec3::new(0.18, 2.35, 1.45), aa_navy, 0.24, 0.28, MaterialId::Painted);
+        m.add_box_xform(
+            wl_xf * Mat4::from_translation(Vec3::new(side * 0.02, 0.65, 0.0)),
+            Vec3::new(0.20, 0.75, 1.40),
+            aa_red, 0.24, 0.26, MaterialId::Painted,
+        );
+
+        // 4. Cylindrical CFM56 / LEAP turbofan engine nacelles + pylon + dark intake cone
+        let ex = side * 5.8;
+        let ey = -2.05;
+        // Engine pylon
+        m.add_box_xform(
+            Mat4::from_translation(Vec3::new(ex, ey + 1.05, -2.5)) * Mat4::from_rotation_x(0.18),
+            Vec3::new(0.42, 1.35, 3.8),
+            belly_gray, 0.34, 0.38, MaterialId::Steel,
+        );
+        // Outer silver cowling
+        m.add_tapered_tube(
+            Vec3::new(ex, ey, -5.25),
+            Vec3::new(1.18, 1.18, 0.0),
+            Vec3::new(ex, ey, -1.65),
+            Vec3::new(1.24, 1.24, 0.0),
+            18, silver, 0.22, 0.38, MaterialId::Painted, false,
+        );
+        // Bright lip intake ring
+        m.add_tapered_tube(
+            Vec3::new(ex, ey, -5.45),
+            Vec3::new(1.06, 1.06, 0.0),
+            Vec3::new(ex, ey, -5.18),
+            Vec3::new(1.18, 1.18, 0.0),
+            18, steel, 0.14, 0.88, MaterialId::Steel, false,
+        );
+        // Dark fan face interior
+        m.add_tapered_tube(
+            Vec3::new(ex, ey, -5.15),
+            Vec3::new(1.02, 1.02, 0.0),
+            Vec3::new(ex, ey, -4.90),
+            Vec3::new(1.02, 1.02, 0.0),
+            16, dark_metal, 0.45, 0.55, MaterialId::Steel, true,
+        );
+        // Rear exhaust nozzle cone
+        m.add_tapered_tube(
+            Vec3::new(ex, ey, -1.65),
+            Vec3::new(1.02, 1.02, 0.0),
+            Vec3::new(ex, ey, -0.35),
+            Vec3::new(0.56, 0.56, 0.0),
+            16, dark_metal, 0.34, 0.78, MaterialId::Steel, true,
+        );
+
+        // 5. Swept horizontal stabilizers
+        m.add_wing_section(
+            Vec3::new(side * 0.8, 0.65, 13.8), 3.4, 0.32,
+            Vec3::new(side * 6.2, 1.05, 16.4), 1.35, 0.14,
+            wing_gray, 0.26, 0.30, MaterialId::Painted,
+        );
+
+        // Nav lights on wingtips (red port, green starboard)
+        let nav_col = if side < 0.0 { [1.0, 0.14, 0.08, 1.0] } else { [0.12, 1.0, 0.34, 1.0] };
+        m.add_box(Vec3::new(side * 17.8, 0.42, 4.1), Vec3::new(0.32, 0.22, 0.42), nav_col, 0.10, 0.05, MaterialId::Emissive);
     }
 
-    // Horizontal stabilizer
-    m.add_wing_section(Vec3::new(0.1, 0.34, 4.15), 0.92, 0.10, Vec3::new(1.75, 0.36, 4.25), 0.62, 0.07, white, 0.24, 0.16, MaterialId::Painted);
-    m.add_wing_section(Vec3::new(-0.1, 0.34, 4.15), 0.92, 0.10, Vec3::new(-1.75, 0.36, 4.25), 0.62, 0.07, white, 0.24, 0.16, MaterialId::Painted);
-
-    // Swept vertical fin / rudder
+    // 6. Signature American Airlines swept Flag Tail (positive X rotation sweeps AFT!)
+    let fin_xf = Mat4::from_translation(Vec3::new(0.0, 4.15, 14.9)) * Mat4::from_rotation_x(0.48);
+    m.add_box_xform(fin_xf, Vec3::new(0.32, 6.4, 4.4), aa_navy, 0.22, 0.28, MaterialId::Painted);
+    // Bold red, white, blue flag bands wrapping cleanly flush over the swept vertical fin
     m.add_box_xform(
-        Mat4::from_translation(Vec3::new(0.0, 1.05, 4.12)) * Mat4::from_rotation_x(-0.34),
-        Vec3::new(0.11, 1.62, 0.96),
-        red, 0.24, 0.20, MaterialId::Painted,
+        fin_xf * Mat4::from_translation(Vec3::new(0.0, 1.25, 0.15)),
+        Vec3::new(0.35, 1.15, 4.15),
+        aa_red, 0.22, 0.26, MaterialId::Painted,
     );
-    m.add_box(Vec3::new(0.0, 1.02, 4.55), Vec3::new(0.09, 1.48, 0.38), white, 0.24, 0.18, MaterialId::Painted);
-
-    // Fixed tricycle landing gear with wheel pants (fairings) + rubber tires
-    m.add_tapered_tube(
-        Vec3::new(0.0, -0.40, -1.98),
-        Vec3::new(0.045, 0.045, 0.0),
-        Vec3::new(0.0, -1.24, -1.98),
-        Vec3::new(0.045, 0.045, 0.0),
-        8, steel, 0.35, 0.65, MaterialId::Steel, true,
+    m.add_box_xform(
+        fin_xf * Mat4::from_translation(Vec3::new(0.0, 0.10, 0.08)),
+        Vec3::new(0.35, 0.78, 4.25),
+        white, 0.22, 0.24, MaterialId::Painted,
     );
-    m.add_tapered_tube(
-        Vec3::new(0.0, -1.22, -2.26),
-        Vec3::new(0.06, 0.08, 0.0),
-        Vec3::new(0.0, -1.22, -1.70),
-        Vec3::new(0.14, 0.18, 0.0),
-        10, white, 0.24, 0.18, MaterialId::Painted, true,
-    );
-    m.add_tapered_tube(
-        Vec3::new(-0.11, -1.26, -1.98),
-        Vec3::new(0.18, 0.18, 0.0),
-        Vec3::new(0.11, -1.26, -1.98),
-        Vec3::new(0.18, 0.18, 0.0),
-        12, tire, 0.88, 0.0, MaterialId::Rubber, true,
+    m.add_box_xform(
+        fin_xf * Mat4::from_translation(Vec3::new(0.0, -1.05, 0.0)),
+        Vec3::new(0.35, 1.05, 4.30),
+        aa_blue, 0.22, 0.26, MaterialId::Painted,
     );
 
+    // Bright white tail strobe/nav light
+    m.add_box(Vec3::new(0.0, 0.92, 18.8), Vec3::new(0.28, 0.28, 0.28), [1.0, 0.98, 0.92, 1.0], 0.1, 0.0, MaterialId::Emissive);
+
+    // 7. Tricycle landing gear (tires touch y = -3.45 m -> gear_height_m = 3.45)
+    // Nose gear
+    m.add_tapered_tube(
+        Vec3::new(0.0, -1.55, -13.0),
+        Vec3::new(0.16, 0.16, 0.0),
+        Vec3::new(0.0, -3.02, -13.0),
+        Vec3::new(0.13, 0.13, 0.0),
+        10, steel, 0.32, 0.72, MaterialId::Steel, true,
+    );
     for side in [-1.0_f32, 1.0_f32] {
         m.add_tapered_tube(
-            Vec3::new(side * 0.42, -0.44, 0.18),
-            Vec3::new(0.055, 0.075, 0.0),
-            Vec3::new(side * 1.18, -1.22, 0.18),
-            Vec3::new(0.048, 0.065, 0.0),
-            8, steel, 0.35, 0.65, MaterialId::Steel, true,
-        );
-        // Sculpted main wheel fairing
-        m.add_tapered_tube(
-            Vec3::new(side * 1.24, -1.20, -0.14),
-            Vec3::new(0.08, 0.10, 0.0),
-            Vec3::new(side * 1.24, -1.20, 0.50),
-            Vec3::new(0.16, 0.20, 0.0),
-            10, white, 0.24, 0.18, MaterialId::Painted, true,
-        );
-        // Rubber tire
-        m.add_tapered_tube(
-            Vec3::new(side * 1.12, -1.25, 0.18),
-            Vec3::new(0.20, 0.20, 0.0),
-            Vec3::new(side * 1.36, -1.25, 0.18),
-            Vec3::new(0.20, 0.20, 0.0),
+            Vec3::new(side * 0.22 - 0.12, -3.02, -13.0),
+            Vec3::new(0.43, 0.43, 0.0),
+            Vec3::new(side * 0.22 + 0.12, -3.02, -13.0),
+            Vec3::new(0.43, 0.43, 0.0),
             12, tire, 0.88, 0.0, MaterialId::Rubber, true,
         );
+    }
+    // Dual main gear bogies
+    for side in [-1.0_f32, 1.0_f32] {
+        let gx = side * 3.85;
+        m.add_tapered_tube(
+            Vec3::new(gx, -1.15, 1.35),
+            Vec3::new(0.22, 0.22, 0.0),
+            Vec3::new(gx, -2.90, 1.35),
+            Vec3::new(0.18, 0.18, 0.0),
+            10, steel, 0.32, 0.72, MaterialId::Steel, true,
+        );
+        for woff in [-0.36_f32, 0.36_f32] {
+            m.add_tapered_tube(
+                Vec3::new(gx + woff - 0.16, -2.90, 1.35),
+                Vec3::new(0.55, 0.55, 0.0),
+                Vec3::new(gx + woff + 0.16, -2.90, 1.35),
+                Vec3::new(0.55, 0.55, 0.0),
+                12, tire, 0.88, 0.0, MaterialId::Rubber, true,
+            );
+        }
     }
 
     m

@@ -89,26 +89,26 @@ pub struct AircraftState {
 }
 
 impl AircraftState {
-    /// Places the C172 on Runway 31 threshold (true undistorted WGS84 KLGA alignment).
+    /// Places the AA A320 on Runway 31 threshold for departure (exact WGS84 KLGA alignment).
     pub fn on_runway_31() -> Self {
         Self {
-            pos: DVec3::new(1377.9, KLGA_DECK_Y + 1.42, 507.6),
+            pos: DVec3::new(1377.9, KLGA_DECK_Y + 3.45, 507.6),
             heading_deg: 302.15,
             pitch_deg: 0.0,
             roll_deg: 0.0,
-            speed_ms: 0.0,
+            speed_ms: 18.0, // Immediate takeoff roll feel on load
             vertical_speed_ms: 0.0,
-            throttle: 0.08,
+            throttle: 0.96,
             prop_angle: 0.0,
             on_ground: true,
-            gear_height_m: 1.42,
+            gear_height_m: 3.45,
         }
     }
 
-    /// Places the C172 parked on the real Terminal B apron right beside the marshaller & skybridges.
+    /// Places the AA A320 parked on the real Terminal B apron right beside the marshaller & skybridges.
     pub fn on_ramp() -> Self {
         Self {
-            pos: DVec3::new(195.0, KLGA_DECK_Y + 1.42, 252.0),
+            pos: DVec3::new(195.0, KLGA_DECK_Y + 3.45, 252.0),
             heading_deg: 22.0,
             pitch_deg: 0.0,
             roll_deg: 0.0,
@@ -117,23 +117,23 @@ impl AircraftState {
             throttle: 0.05,
             prop_angle: 0.0,
             on_ground: true,
-            gear_height_m: 1.42,
+            gear_height_m: 3.45,
         }
     }
 
-    /// Places the C172 on short final for Runway 31 (true undistorted WGS84 KLGA centerline).
+    /// Places the AA A320 on short final for Runway 31 (exact WGS84 KLGA centerline).
     pub fn on_final_31() -> Self {
         Self {
             pos: DVec3::new(2482.8, KLGA_DECK_Y + 95.0, 1202.1),
             heading_deg: 302.15,
             pitch_deg: -2.8,
             roll_deg: 0.0,
-            speed_ms: 36.0, // ~70 kt approach
-            vertical_speed_ms: -2.2,
-            throttle: 0.42,
+            speed_ms: 68.0, // ~132 kt jet approach
+            vertical_speed_ms: -3.2,
+            throttle: 0.48,
             prop_angle: 0.0,
             on_ground: false,
-            gear_height_m: 1.42,
+            gear_height_m: 3.45,
         }
     }
 
@@ -180,22 +180,25 @@ pub struct SimState {
     pub elapsed_s: f64,
     /// Aspect ratio of canvas.
     pub aspect: f32,
+    /// True during automatic RWY 31 departure rollout/rotate/climb until user takes flight controls.
+    pub auto_takeoff: bool,
 }
 
 impl SimState {
     pub fn new() -> Self {
-        let aircraft = AircraftState::on_final_31();
+        // Start on RWY 31 for departure, camera angled across the AA A320 toward Manhattan!
+        let aircraft = AircraftState::on_runway_31();
         Self {
             origin: LocalOrigin::klga(),
             aircraft,
             input: InputState::default(),
             camera_mode: CameraMode::Chase,
-            orbit_yaw: 0.35,
-            orbit_pitch: 0.22,
-            orbit_dist: 24.0,
-            target_orbit_yaw: 0.35,
-            target_orbit_pitch: 0.22,
-            target_orbit_dist: 24.0,
+            orbit_yaw: -0.78,
+            orbit_pitch: 0.14,
+            orbit_dist: 56.0,
+            target_orbit_yaw: -0.78,
+            target_orbit_pitch: 0.14,
+            target_orbit_dist: 56.0,
             free_cam_pos: DVec3::new(-520.0, 120.0, 560.0),
             free_cam_yaw: -0.78,
             free_cam_pitch: -0.22,
@@ -206,18 +209,20 @@ impl SimState {
             wetness: 0.18,
             elapsed_s: 0.0,
             aspect: 16.0 / 9.0,
+            auto_takeoff: true,
         }
     }
 
     pub fn respawn_runway_31(&mut self) {
         self.aircraft = AircraftState::on_runway_31();
         self.camera_mode = CameraMode::Chase;
-        self.orbit_yaw = 0.0;
-        self.orbit_pitch = 0.18;
-        self.orbit_dist = 20.0;
-        self.target_orbit_yaw = 0.0;
-        self.target_orbit_pitch = 0.18;
-        self.target_orbit_dist = 20.0;
+        self.orbit_yaw = -0.78;
+        self.orbit_pitch = 0.14;
+        self.orbit_dist = 56.0;
+        self.target_orbit_yaw = -0.78;
+        self.target_orbit_pitch = 0.14;
+        self.target_orbit_dist = 56.0;
+        self.auto_takeoff = true;
     }
 
     pub fn respawn_ramp(&mut self) {
@@ -225,21 +230,23 @@ impl SimState {
         self.camera_mode = CameraMode::RampWalk;
         self.orbit_yaw = 0.65;
         self.orbit_pitch = 0.10;
-        self.orbit_dist = 22.0;
+        self.orbit_dist = 52.0;
         self.target_orbit_yaw = 0.65;
         self.target_orbit_pitch = 0.10;
-        self.target_orbit_dist = 22.0;
+        self.target_orbit_dist = 52.0;
+        self.auto_takeoff = false;
     }
 
     pub fn respawn_final_31(&mut self) {
         self.aircraft = AircraftState::on_final_31();
         self.camera_mode = CameraMode::Chase;
-        self.orbit_yaw = 0.35;
-        self.orbit_pitch = 0.22;
-        self.orbit_dist = 24.0;
-        self.target_orbit_yaw = 0.35;
-        self.target_orbit_pitch = 0.22;
-        self.target_orbit_dist = 24.0;
+        self.orbit_yaw = -0.62;
+        self.orbit_pitch = 0.16;
+        self.orbit_dist = 58.0;
+        self.target_orbit_yaw = -0.62;
+        self.target_orbit_pitch = 0.16;
+        self.target_orbit_dist = 58.0;
+        self.auto_takeoff = false;
     }
 
     /// Computes normalized sun direction vector (pointing TOWARD the sun).
@@ -275,6 +282,19 @@ impl SimState {
 
     fn update_aircraft(&mut self, dt: f64) {
         let inp = self.input;
+        let user_flying = inp.pitch_up
+            || inp.pitch_down
+            || inp.roll_left
+            || inp.roll_right
+            || inp.yaw_left
+            || inp.yaw_right
+            || inp.throttle_up
+            || inp.throttle_down
+            || inp.brake;
+        if user_flying {
+            self.auto_takeoff = false;
+        }
+        let auto = self.auto_takeoff;
         let ac = &mut self.aircraft;
 
         // Throttle control
@@ -285,18 +305,18 @@ impl SimState {
             ac.throttle = (ac.throttle - 0.55 * dt).clamp(0.0, 1.0);
         }
 
-        // Propeller spin visual
+        // Fan spin visual
         let rpm_rad_s = 12.0 + ac.throttle * 75.0;
         ac.prop_angle = (ac.prop_angle + rpm_rad_s * dt) % std::f64::consts::TAU;
 
-        // C172-feel kinematics (smooth, responsive, forgiving)
-        let thrust_accel = ac.throttle * 4.8; // m/s^2 max
-        let drag = 0.00125 * ac.speed_ms * ac.speed_ms + 0.045 * ac.speed_ms;
-        let brake_decel = if ac.on_ground && inp.brake { 6.5 } else { 0.0 };
-        let gravity_slope = -9.81 * ac.pitch_deg.to_radians().sin() * 0.35;
+        // Smooth A320 departure kinematics (rollout -> Vr ~124 kt -> positive climb!)
+        let thrust_accel = ac.throttle * 5.2; // m/s^2 max
+        let drag = 0.00058 * ac.speed_ms * ac.speed_ms + 0.025 * ac.speed_ms;
+        let brake_decel = if ac.on_ground && inp.brake { 7.0 } else { 0.0 };
+        let gravity_slope = -9.81 * ac.pitch_deg.to_radians().sin() * 0.28;
 
         ac.speed_ms = (ac.speed_ms + (thrust_accel - drag - brake_decel + gravity_slope) * dt)
-            .clamp(0.0, 88.0); // ~170 kt max Vne
+            .clamp(0.0, 130.0); // ~250 kt climb/cruise
 
         if ac.on_ground {
             // Nosewheel steering on ground
@@ -306,10 +326,11 @@ impl SimState {
             ac.heading_deg = normalize_heading_deg(ac.heading_deg + steer_rate * dt);
             ac.roll_deg *= (1.0 - 8.0 * dt).max(0.0);
 
-            // Rotate / takeoff above ~26 m/s (50 kt)
-            if inp.pitch_up && ac.speed_ms > 24.0 {
-                ac.pitch_deg = (ac.pitch_deg + 22.0 * dt).clamp(-2.0, 14.0);
-                if ac.pitch_deg > 4.5 && ac.speed_ms > 28.0 {
+            // Auto-rotate cleanly at ~64 m/s (~124 kt) or manual pitch up
+            let rotate = (inp.pitch_up && ac.speed_ms > 42.0) || (auto && ac.speed_ms > 64.0);
+            if rotate {
+                ac.pitch_deg = (ac.pitch_deg + 14.0 * dt).clamp(-2.0, 12.0);
+                if ac.pitch_deg > 3.2 && ac.speed_ms > 46.0 {
                     ac.on_ground = false;
                 }
             } else {
@@ -320,6 +341,14 @@ impl SimState {
             ac.pos += DVec3::new(fwd.x, 0.0, fwd.z).normalize_or_zero() * ac.speed_ms * dt;
             ac.pos.y = KLGA_DECK_Y + ac.gear_height_m;
             ac.vertical_speed_ms = 0.0;
+        } else if auto {
+            // Smooth stabilized A320 initial climb out (~11.5° nose-up)
+            ac.pitch_deg += (11.5 - ac.pitch_deg) * (1.8 * dt).min(1.0);
+            ac.roll_deg *= (1.0 - 4.0 * dt).max(0.0);
+            ac.vertical_speed_ms = (ac.speed_ms * ac.pitch_deg.to_radians().sin()).clamp(4.0, 22.0);
+            let fwd = ac.forward();
+            ac.pos += DVec3::new(fwd.x, 0.0, fwd.z).normalize_or_zero() * ac.speed_ms * dt;
+            ac.pos.y += ac.vertical_speed_ms * dt;
         } else {
             // Airborne controls
             let pitch_in = (inp.pitch_up as i32 - inp.pitch_down as i32) as f64;
