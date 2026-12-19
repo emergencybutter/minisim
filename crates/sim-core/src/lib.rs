@@ -322,10 +322,10 @@ impl SimState {
     }
 
     /// Advances simulation by `dt` seconds (clamped for tab-switch safety).
-    /// Automatically engages **10× time acceleration** whenever altitude >= 5,000 ft!
+    /// Automatically engages **20× time acceleration** whenever altitude >= 2,000 ft!
     pub fn update(&mut self, dt_raw: f64) {
         let dt_wall = dt_raw.clamp(0.0, 0.05);
-        self.time_scale = if self.altitude_ft() >= 5000.0 { 10.0 } else { 1.0 };
+        self.time_scale = if self.altitude_ft() >= 2000.0 { 20.0 } else { 1.0 };
         let dt = dt_wall * self.time_scale;
         self.elapsed_s += dt_wall;
 
