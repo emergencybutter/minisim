@@ -1,4 +1,4 @@
-import init, { MiniSim } from "./pkg/sim_web.js?v=26";
+import init, { MiniSim } from "./pkg/sim_web.js?v=27";
 
 const canvas = document.getElementById("sim-canvas");
 const overlay = document.getElementById("status-overlay");
@@ -76,7 +76,7 @@ async function boot() {
   }
 
   try {
-    await init({ module_or_path: "./pkg/sim_web_bg.wasm?v=26" });
+    await init({ module_or_path: "./pkg/sim_web_bg.wasm?v=27" });
     syncCanvasSize(null);
     const sim = await MiniSim.create(canvas);
     syncCanvasSize(sim);
@@ -116,6 +116,21 @@ async function boot() {
         sim.set_ortho_texture(img.width, img.height, img.data);
       } catch (e) {
         console.warn("KLGA ortho/mask load skipped:", e);
+      }
+    })();
+
+    // Optional drop-in CC0/CC-BY glTF 2.0 (.glb) hero aircraft model hook.
+    // Silently keeps the built-in procedural AA A320 if no file is present.
+    (async () => {
+      try {
+        const res = await fetch("./assets/models/a320.glb");
+        if (res.ok) {
+          const buf = new Uint8Array(await res.arrayBuffer());
+          const tris = sim.load_aircraft_glb(buf, 37.6, 0.0);
+          console.info(`Loaded custom a320.glb (${tris} triangles)`);
+        }
+      } catch (_) {
+        // Built-in AA A320 remains active
       }
     })();
 

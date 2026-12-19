@@ -8,6 +8,7 @@ license.workspace = true
 glam.workspace = true
 bytemuck.workspace = true
 log.workspace = true
+gltf = { version = "1.4", default-features = false, features = ["utils"] }
 sim-math = { path = "../sim-math" }
 sim-core = { path = "../sim-core" }
 sim-airport = { path = "../sim-airport" }

@@ -53,6 +53,18 @@ impl MiniSim {
         self.renderer.set_ortho_texture(width, height, rgba);
     }
 
+    /// Optional runtime drop-in for a CC0/CC-BY glTF 2.0 binary (`.glb`) hero aircraft mesh.
+    pub fn load_aircraft_glb(
+        &mut self,
+        bytes: &[u8],
+        target_length_m: f32,
+        yaw_fix_rad: f32,
+    ) -> Result<u32, JsValue> {
+        self.renderer
+            .set_hero_aircraft_glb(bytes, target_length_m, yaw_fix_rad)
+            .map_err(|e| JsValue::from_str(&e))
+    }
+
     pub fn tick(&mut self, dt_seconds: f64) -> Result<(), JsValue> {
         self.sim.update(dt_seconds);
         self.renderer

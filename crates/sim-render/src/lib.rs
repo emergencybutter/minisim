@@ -12,6 +12,7 @@ mod apt_extras;
 mod apt_pavements;
 mod csm;
 mod extrude;
+mod gltf_loader;
 mod meshes;
 mod nyc_footprints;
 mod ramp_dressing;
@@ -743,6 +744,30 @@ impl RendererCore {
         );
         self.has_ortho = true;
         log::info!("USGS KLGA orthoimagery texture uploaded: {width}x{height}");
+    }
+
+    /// Hot-swaps the player hero aircraft mesh with a glTF 2.0 binary (`.glb`) asset.
+    /// Returns the loaded triangle count.
+    pub fn set_hero_aircraft_glb(
+        &mut self,
+        bytes: &[u8],
+        target_length_m: f32,
+        yaw_fix_rad: f32,
+    ) -> Result<u32, String> {
+        let mesh = gltf_loader::load_glb_into_mesh(bytes, target_length_m, yaw_fix_rad)?;
+        let tri_count = (mesh.indices.len() / 3) as u32;
+        self.c172_vb = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("hero-aircraft-glb-vb"),
+            contents: bytemuck::cast_slice(&mesh.verts),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        self.c172_ib = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("hero-aircraft-glb-ib"),
+            contents: bytemuck::cast_slice(&mesh.indices),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        self.c172_index_count = mesh.indices.len() as u32;
+        Ok(tri_count)
     }
 
     pub fn resize_depth(&mut self, width: u32, height: u32) {
@@ -1496,6 +1521,16 @@ impl Renderer {
 
     pub fn set_ortho_texture(&mut self, width: u32, height: u32, rgba: &[u8]) {
         self.core.set_ortho_texture(width, height, rgba);
+    }
+
+    pub fn set_hero_aircraft_glb(
+        &mut self,
+        bytes: &[u8],
+        target_length_m: f32,
+        yaw_fix_rad: f32,
+    ) -> Result<u32, String> {
+        self.core
+            .set_hero_aircraft_glb(bytes, target_length_m, yaw_fix_rad)
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
