@@ -13,7 +13,8 @@
     <header class="hud-panel hud-top-left">
       <div class="brand">
         <span class="badge">RUST · WEBGPU</span>
-        <h1>minisim <span class="icao">KLGA</span></h1>
+        <span class="badge" id="hud-warp" style="display:none;background:rgba(245,158,11,0.28);border-color:rgba(251,191,36,0.75);color:#fde68a">10×</span>
+        <h1>minisim <span class="icao" id="hud-icao">KLGA</span></h1>
       </div>
       <div class="telemetry">
         <div class="metric">
@@ -36,6 +37,10 @@
           <span class="label">FPS</span>
           <span class="val" id="hud-fps">60</span>
         </div>
+        <div class="metric">
+          <span class="label">FIX</span>
+          <span class="val" id="hud-fix">GAYEL</span>
+        </div>
       </div>
     </header>
 
@@ -50,7 +55,8 @@
       </div>
       <div class="btn-group" role="group" aria-label="Start positions">
         <button id="spawn-final">Final 31</button>
-        <button id="spawn-rwy">RWY 31</button>
+        <button id="spawn-rwy">LGA → DTW</button>
+        <button id="spawn-dtw">DTW 22L</button>
         <button id="spawn-ramp">Ramp &amp; Crew</button>
       </div>
     </aside>
@@ -83,6 +89,6 @@
       </div>
     </div>
 
-    <script type="module" src="./main.js?v=29"></script>
+    <script type="module" src="./main.js?v=30"></script>
   </body>
 </html>

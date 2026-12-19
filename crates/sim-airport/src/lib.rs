@@ -3,6 +3,8 @@
 //! Coordinates are local `f64` meters relative to KLGA center (+X East, +Y Up, +Z South).
 //! Field deck elevation is Y = 0.0; Bowery Bay / Flushing Bay water sits at Y = -6.4 m.
 
+mod kdtw_data;
+pub use kdtw_data::{KDTW_ORTHO_MAX_X, KDTW_ORTHO_MAX_Z, KDTW_ORTHO_MIN_X, KDTW_ORTHO_MIN_Z};
 mod nyc_skyline;
 mod taxi_lights;
 
@@ -107,6 +109,57 @@ impl KlgaScene {
         s.add_manhattan_skyline();
         s.add_actor_paths();
 
+        s
+    }
+
+    /// Builds the official KDTW (Detroit Metro Wayne County) scene from `KDTW_apt.dat`.
+    pub fn build_kdtw() -> Self {
+        let mut s = Self {
+            boxes: Vec::with_capacity(1400),
+            lights: Vec::with_capacity(1200),
+            apron_loops: Vec::new(),
+            parkway_westbound: WaypointLoop {
+                points: Vec::new(),
+                speed_ms: 27.0,
+            },
+            parkway_eastbound: WaypointLoop {
+                points: Vec::new(),
+                speed_ms: 28.0,
+            },
+            skybridge_paths: Vec::new(),
+        };
+        for &(cx, cz, len, width, hdg, near_num, far_num) in kdtw_data::KDTW_RUNWAYS {
+            s.build_runway(
+                DVec3::new(cx, 0.02, cz),
+                len,
+                width,
+                hdg,
+                false,
+                false,
+                near_num,
+                far_num,
+            );
+        }
+        for &(lx, lz, kind) in kdtw_data::KDTW_TAXI_LIGHTS {
+            let (color, size, strength) = match kind {
+                1 => ([0.14, 0.44, 1.0], 0.62, 4.2),
+                2 => ([1.0, 0.68, 0.12], 0.68, 5.2),
+                _ => ([0.14, 0.96, 0.40], 0.48, 3.2),
+            };
+            s.lights.push(LightFixture {
+                pos: DVec3::new(lx as f64, 0.24, lz as f64),
+                color,
+                size,
+                emissive_strength: strength,
+            });
+        }
+        // Midfield ATC Tower red obstruction beacon
+        s.lights.push(LightFixture {
+            pos: DVec3::new(-15.0, 82.5, -180.0),
+            color: [1.0, 0.14, 0.08],
+            size: 1.6,
+            emissive_strength: 9.5,
+        });
         s
     }
 

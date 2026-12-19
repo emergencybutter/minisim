@@ -14,6 +14,8 @@ mod csm;
 mod extrude;
 mod gltf_loader;
 pub use gltf_loader::load_glb_textured;
+mod kdtw_pavements;
+mod kdtw_scene;
 mod meshes;
 mod nyc_footprints;
 mod ramp_dressing;
@@ -177,6 +179,8 @@ pub struct RendererCore {
     hero_tex_ib: Option<wgpu::Buffer>,
     hero_tex_index_count: u32,
     has_hero_tex: bool,
+    ortho_bounds: [f32; 4],
+    is_kdtw: bool,
 
     cube_vb: wgpu::Buffer,
     cube_ib: wgpu::Buffer,
@@ -786,6 +790,8 @@ impl RendererCore {
             hero_tex_ib: None,
             hero_tex_index_count: 0,
             has_hero_tex: false,
+            ortho_bounds: [ORTHO_MIN_X, ORTHO_MAX_X, ORTHO_MIN_Z, ORTHO_MAX_Z],
+            is_kdtw: false,
             cube_vb,
             cube_ib,
             cube_index_count: indices.len() as u32,
@@ -887,6 +893,38 @@ impl RendererCore {
         Ok(tri_count)
     }
 
+    /// Switches static airport landmarks & ortho bounding box between KLGA and KDTW.
+    pub fn set_active_airport(&mut self, airport: sim_core::AirportId) {
+        let kdtw = airport == sim_core::AirportId::Kdtw;
+        if self.is_kdtw == kdtw {
+            return;
+        }
+        let lm = if kdtw {
+            self.ortho_bounds = [
+                sim_airport::KDTW_ORTHO_MIN_X,
+                sim_airport::KDTW_ORTHO_MAX_X,
+                sim_airport::KDTW_ORTHO_MIN_Z,
+                sim_airport::KDTW_ORTHO_MAX_Z,
+            ];
+            kdtw_scene::build_kdtw_landmarks_mesh()
+        } else {
+            self.ortho_bounds = [ORTHO_MIN_X, ORTHO_MAX_X, ORTHO_MIN_Z, ORTHO_MAX_Z];
+            build_klga_landmarks_mesh()
+        };
+        self.landmarks_vb = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("landmarks-vb"),
+            contents: bytemuck::cast_slice(&lm.verts),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        self.landmarks_ib = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("landmarks-ib"),
+            contents: bytemuck::cast_slice(&lm.indices),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        self.landmarks_index_count = lm.indices.len() as u32;
+        self.is_kdtw = kdtw;
+    }
+
     pub fn resize_depth(&mut self, width: u32, height: u32) {
         if width == 0 || height == 0 {
             return;
@@ -964,10 +1002,10 @@ impl RendererCore {
 
         // Real USGS KLGA orthoimagery quad aligned to exact WGS84 coordinates
         let oy = ORTHO_Y - cam_pos.y as f32;
-        let ox0 = ORTHO_MIN_X - cam_pos.x as f32;
-        let ox1 = ORTHO_MAX_X - cam_pos.x as f32;
-        let oz0 = ORTHO_MIN_Z - cam_pos.z as f32;
-        let oz1 = ORTHO_MAX_Z - cam_pos.z as f32;
+        let ox0 = self.ortho_bounds[0] - cam_pos.x as f32;
+        let ox1 = self.ortho_bounds[1] - cam_pos.x as f32;
+        let oz0 = self.ortho_bounds[2] - cam_pos.z as f32;
+        let oz1 = self.ortho_bounds[3] - cam_pos.z as f32;
         let ortho_verts = [
             OrthoVertex { rel_pos: [ox0, oy, oz0], uv: [0.0, 0.0] },
             OrthoVertex { rel_pos: [ox1, oy, oz0], uv: [1.0, 0.0] },
@@ -992,19 +1030,25 @@ impl RendererCore {
             self.push_instance(b, cam_pos, 0.0, 0.0);
         }
 
-        actors.emit_frame(scene, sim.elapsed_s, &mut self.scratch_boxes, &mut self.scratch_lights);
-        let dyn_boxes = std::mem::take(&mut self.scratch_boxes);
-        for b in &dyn_boxes {
-            self.push_instance(b, cam_pos, 0.0, 0.0);
-        }
-        self.scratch_boxes = dyn_boxes;
+        // Swap active airport landmarks BEFORE emitting airport-specific actors!
+        self.set_active_airport(sim.active_airport);
 
-        // C172 spinning propeller + nav/strobe/landing lights + contact shadow
+        if !self.is_kdtw {
+            actors.emit_frame(scene, sim.elapsed_s, &mut self.scratch_boxes, &mut self.scratch_lights);
+            let dyn_boxes = std::mem::take(&mut self.scratch_boxes);
+            for b in &dyn_boxes {
+                self.push_instance(b, cam_pos, 0.0, 0.0);
+            }
+            self.scratch_boxes = dyn_boxes;
+        }
+
+        // Exterior lights + contact shadow (propeller suppressed when A320.glb is loaded)
         self.emit_c172_extras(sim, cam_pos);
 
-        // Animated rotating ATC Tower surface-movement radar bar!
+        // Animated rotating ATC Tower surface-movement radar bar (KLGA vs KDTW midfield tower)
+        let (rt_x, rt_y, rt_z) = if self.is_kdtw { (-15.0, 81.2, -180.0) } else { (-9.2, 75.8, 347.2) };
         let radar_yaw = (sim.elapsed_s * 1.45) as f32;
-        let radar_pos = DVec3::new(-9.2, 75.8, 347.2) - cam_pos;
+        let radar_pos = DVec3::new(rt_x, rt_y, rt_z) - cam_pos;
         self.scratch_instances.push(BoxInstance {
             rel_center: radar_pos.as_vec3().to_array(),
             mat_id: MaterialId::Steel as u32,

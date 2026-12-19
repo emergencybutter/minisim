@@ -1,5 +1,8 @@
 //! Core simulation state: C172 Skyhawk kinematics, camera modes, input, and atmosphere timing.
 
+mod route;
+pub use route::{AirportId, LGA_TO_DTW_ROUTE, ROUTE_TOTAL_NM, RouteWaypoint, sample_route};
+
 use glam::{DQuat, DVec3, Mat4, Vec3};
 use sim_math::{LocalOrigin, heading_to_yaw, normalize_heading_deg};
 
@@ -182,11 +185,21 @@ pub struct SimState {
     pub aspect: f32,
     /// True during automatic RWY 31 departure rollout/rotate/climb until user takes flight controls.
     pub auto_takeoff: bool,
+    /// Active floating-origin airport (`KLGA` or `KDTW`).
+    pub active_airport: AirportId,
+    /// Whether the aircraft is actively flying the KLGA -> KDTW IFR route.
+    pub route_active: bool,
+    /// Nautical miles flown along the KLGA -> KDTW route `[0, 436]`.
+    pub route_nm: f64,
+    /// Next route fix identifier (e.g. `GAYEL`, `LVZ`, `SLT`, `JHW`, `CXR`, `CARTR`, `KDTW`).
+    pub next_fix: &'static str,
+    /// Active simulation time multiplier (`10.0` above 5,000 ft, `1.0` below).
+    pub time_scale: f64,
 }
 
 impl SimState {
     pub fn new() -> Self {
-        // Start on RWY 31 for departure, camera angled across the AA A320 toward Manhattan!
+        // Start on RWY 31 for departure, camera angled across the A320 toward Manhattan!
         let aircraft = AircraftState::on_runway_31();
         Self {
             origin: LocalOrigin::klga(),
@@ -210,11 +223,17 @@ impl SimState {
             elapsed_s: 0.0,
             aspect: 16.0 / 9.0,
             auto_takeoff: true,
+            active_airport: AirportId::Klga,
+            route_active: true,
+            route_nm: 0.0,
+            next_fix: "GAYEL",
+            time_scale: 1.0,
         }
     }
 
     pub fn respawn_runway_31(&mut self) {
         self.aircraft = AircraftState::on_runway_31();
+        self.active_airport = AirportId::Klga;
         self.camera_mode = CameraMode::Chase;
         self.orbit_yaw = -0.78;
         self.orbit_pitch = 0.14;
@@ -223,6 +242,45 @@ impl SimState {
         self.target_orbit_pitch = 0.14;
         self.target_orbit_dist = 56.0;
         self.auto_takeoff = true;
+        self.route_active = true;
+        self.route_nm = 0.0;
+        self.next_fix = "GAYEL";
+        self.time_scale = 1.0;
+    }
+
+    /// Places the A320 on short final for **KDTW Runway 22L** (exact `KDTW_apt.dat` alignment!).
+    pub fn respawn_kdtw_approach(&mut self) {
+        // KDTW RWY 04R/22L center = (-597.7, -485.7), len = 3658.7, hdg = 28.70° -> 22L hdg = 208.70°
+        let hdg = 208.70_f64;
+        let rad = hdg.to_radians();
+        let fwd = DVec3::new(rad.sin(), 0.0, -rad.cos());
+        let thresh_22l = DVec3::new(-597.7, 0.0, -485.7) - fwd * (3658.7 * 0.5);
+        let start = thresh_22l - fwd * 1850.0;
+        self.aircraft = AircraftState {
+            pos: DVec3::new(start.x, KLGA_DECK_Y + 115.0, start.z),
+            heading_deg: hdg,
+            pitch_deg: -2.8,
+            roll_deg: 0.0,
+            speed_ms: 70.0,
+            vertical_speed_ms: -3.5,
+            throttle: 0.45,
+            prop_angle: 0.0,
+            on_ground: false,
+            gear_height_m: 6.45,
+        };
+        self.active_airport = AirportId::Kdtw;
+        self.camera_mode = CameraMode::Chase;
+        self.orbit_yaw = -0.52;
+        self.orbit_pitch = 0.16;
+        self.orbit_dist = 62.0;
+        self.target_orbit_yaw = -0.52;
+        self.target_orbit_pitch = 0.16;
+        self.target_orbit_dist = 62.0;
+        self.auto_takeoff = false;
+        self.route_active = false;
+        self.route_nm = 434.0;
+        self.next_fix = "KDTW";
+        self.time_scale = 1.0;
     }
 
     pub fn respawn_ramp(&mut self) {
@@ -264,20 +322,50 @@ impl SimState {
     }
 
     /// Advances simulation by `dt` seconds (clamped for tab-switch safety).
+    /// Automatically engages **10× time acceleration** whenever altitude >= 5,000 ft!
     pub fn update(&mut self, dt_raw: f64) {
-        let dt = dt_raw.clamp(0.0, 0.05);
-        self.elapsed_s += dt;
+        let dt_wall = dt_raw.clamp(0.0, 0.05);
+        self.time_scale = if self.altitude_ft() >= 5000.0 { 10.0 } else { 1.0 };
+        let dt = dt_wall * self.time_scale;
+        self.elapsed_s += dt_wall;
 
         self.update_aircraft(dt);
-        self.update_free_cam(dt);
+        self.update_route(dt);
+        self.update_free_cam(dt_wall);
 
         // Smooth frame-rate independent exponential damping for camera drag/pinch
-        let alpha = 1.0 - (-12.0 * dt).exp();
+        let alpha = 1.0 - (-12.0 * dt_wall).exp();
         self.orbit_yaw += (self.target_orbit_yaw - self.orbit_yaw) * alpha;
         self.orbit_pitch += (self.target_orbit_pitch - self.orbit_pitch) * alpha;
         self.orbit_dist += (self.target_orbit_dist - self.orbit_dist) * alpha;
         self.free_cam_yaw += (self.target_free_yaw - self.free_cam_yaw) * alpha;
         self.free_cam_pitch += (self.target_free_pitch - self.free_cam_pitch) * alpha;
+    }
+
+    fn update_route(&mut self, dt: f64) {
+        if !self.route_active {
+            return;
+        }
+        // Advance nautical miles along KLGA -> KDTW corridor using real ground speed (1 NM = 1852 m)
+        let d_nm = (self.aircraft.speed_ms * dt) / 1852.0;
+        self.route_nm = (self.route_nm + d_nm).min(ROUTE_TOTAL_NM);
+        let (target_alt_ft, next_fix, target_hdg) = sample_route(self.route_nm);
+        self.next_fix = next_fix;
+
+        // Smooth autopilot altitude/heading profile once above 1,500 ft
+        if self.auto_takeoff && self.route_nm > 1.8 {
+            let target_y = (target_alt_ft * 0.3048).max(KLGA_DECK_Y + self.aircraft.gear_height_m);
+            self.aircraft.pos.y += (target_y - self.aircraft.pos.y) * (0.35 * dt).min(1.0);
+            let mut dh = target_hdg - self.aircraft.heading_deg;
+            while dh > 180.0 { dh -= 360.0; }
+            while dh < -180.0 { dh += 360.0; }
+            self.aircraft.heading_deg = normalize_heading_deg(self.aircraft.heading_deg + dh * (0.18 * dt).min(1.0));
+        }
+
+        // Seamless floating-origin airport swap on arrival side of CARTR (entering KDTW airspace)
+        if self.active_airport == AirportId::Klga && self.route_nm >= 408.0 {
+            self.respawn_kdtw_approach();
+        }
     }
 
     fn update_aircraft(&mut self, dt: f64) {

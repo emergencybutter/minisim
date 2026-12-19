@@ -1,4 +1,4 @@
-import init, { MiniSim } from "./pkg/sim_web.js?v=29";
+import init, { MiniSim } from "./pkg/sim_web.js?v=30";
 
 const canvas = document.getElementById("sim-canvas");
 const overlay = document.getElementById("status-overlay");
@@ -45,6 +45,9 @@ const hudAlt = document.getElementById("hud-alt");
 const hudHdg = document.getElementById("hud-hdg");
 const hudThr = document.getElementById("hud-thr");
 const hudFps = document.getElementById("hud-fps");
+const hudIcao = document.getElementById("hud-icao");
+const hudWarp = document.getElementById("hud-warp");
+const hudFix = document.getElementById("hud-fix");
 
 const todSlider = document.getElementById("tod-slider");
 const todReadout = document.getElementById("tod-readout");
@@ -76,19 +79,24 @@ async function boot() {
   }
 
   try {
-    await init({ module_or_path: "./pkg/sim_web_bg.wasm?v=29" });
+    await init({ module_or_path: "./pkg/sim_web_bg.wasm?v=30" });
     syncCanvasSize(null);
     const sim = await MiniSim.create(canvas);
     syncCanvasSize(sim);
     overlay.classList.add("hidden");
 
-    // Stream cloudless 2K KLGA orthoimagery + coastline water mask into WebGPU
-    (async () => {
+    // Pre-cache ortho textures for seamless KLGA <-> KDTW route swap
+    let loadedIcao = "KLGA";
+    const orthoCache = {};
+    async function loadAirportOrtho(icao) {
+      if (orthoCache[icao]) {
+        const o = orthoCache[icao];
+        sim.set_ortho_texture(o.w, o.h, o.data);
+        return;
+      }
       try {
-        const [orthoRes, maskRes] = await Promise.all([
-          fetch("./assets/klga/klga_ortho.jpg?v=6"),
-          fetch("./assets/klga/klga_water_mask.png?v=6"),
-        ]);
+        const folder = icao.toLowerCase();
+        const orthoRes = await fetch(`./assets/${folder}/${folder}_ortho.jpg?v=6`);
         if (!orthoRes.ok) return;
         const orthoBmp = await createImageBitmap(await orthoRes.blob());
         const off = document.createElement("canvas");
@@ -98,26 +106,30 @@ async function boot() {
         ctx.drawImage(orthoBmp, 0, 0);
         const img = ctx.getImageData(0, 0, orthoBmp.width, orthoBmp.height);
         orthoBmp.close();
-
-        if (maskRes.ok) {
-          const maskBmp = await createImageBitmap(await maskRes.blob());
-          const mOff = document.createElement("canvas");
-          mOff.width = img.width;
-          mOff.height = img.height;
-          const mCtx = mOff.getContext("2d");
-          mCtx.drawImage(maskBmp, 0, 0, img.width, img.height);
-          const mData = mCtx.getImageData(0, 0, img.width, img.height).data;
-          for (let i = 0; i < img.data.length; i += 4) {
-            img.data[i + 3] = mData[i];
+        if (icao === "KLGA") {
+          const maskRes = await fetch("./assets/klga/klga_water_mask.png?v=6");
+          if (maskRes.ok) {
+            const maskBmp = await createImageBitmap(await maskRes.blob());
+            const mOff = document.createElement("canvas");
+            mOff.width = img.width;
+            mOff.height = img.height;
+            const mCtx = mOff.getContext("2d");
+            mCtx.drawImage(maskBmp, 0, 0, img.width, img.height);
+            const mData = mCtx.getImageData(0, 0, img.width, img.height).data;
+            for (let i = 0; i < img.data.length; i += 4) img.data[i + 3] = mData[i];
+            maskBmp.close();
           }
-          maskBmp.close();
         }
-
-        sim.set_ortho_texture(img.width, img.height, img.data);
+        orthoCache[icao] = { w: img.width, h: img.height, data: img.data };
+        if (loadedIcao === icao) {
+          sim.set_ortho_texture(img.width, img.height, img.data);
+        }
       } catch (e) {
-        console.warn("KLGA ortho/mask load skipped:", e);
+        console.warn(`${icao} ortho load skipped:`, e);
       }
-    })();
+    }
+    loadAirportOrtho("KLGA");
+    loadAirportOrtho("KDTW");
 
     // Load CC BY 4.0 textured amvlab A320.glb hero aircraft (decodes embedded JPEG via createImageBitmap)
     (async () => {
@@ -234,6 +246,10 @@ async function boot() {
       sim.respawn_runway_31();
       setActiveCam(0);
     });
+    document.getElementById("spawn-dtw").addEventListener("click", () => {
+      sim.respawn_kdtw_approach();
+      setActiveCam(0);
+    });
     document.getElementById("spawn-ramp").addEventListener("click", () => {
       sim.respawn_ramp();
       setActiveCam(2);
@@ -274,6 +290,17 @@ async function boot() {
       hudHdg.textContent = `${String(Math.round(sim.heading_deg()) % 360).padStart(3, "0")}°`;
       hudThr.textContent = `${Math.round(sim.throttle_pct())}%`;
       hudFps.textContent = String(fpsValue);
+      const icao = sim.active_icao();
+      if (icao !== loadedIcao) {
+        loadedIcao = icao;
+        loadAirportOrtho(icao);
+      }
+      if (hudIcao) hudIcao.textContent = icao;
+      if (hudWarp) hudWarp.style.display = sim.time_scale() > 1.5 ? "inline-block" : "none";
+      if (hudFix) {
+        const rem = Math.round(sim.route_nm_remaining());
+        hudFix.textContent = `${sim.next_fix()} · ${rem}NM`;
+      }
 
       requestAnimationFrame(frame);
     }

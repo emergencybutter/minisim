@@ -88,7 +88,14 @@ impl MiniSim {
     }
 
     pub fn tick(&mut self, dt_seconds: f64) -> Result<(), JsValue> {
+        let prev = self.sim.active_airport;
         self.sim.update(dt_seconds);
+        if self.sim.active_airport != prev {
+            self.scene = match self.sim.active_airport {
+                sim_core::AirportId::Kdtw => KlgaScene::build_kdtw(),
+                sim_core::AirportId::Klga => KlgaScene::build(),
+            };
+        }
         self.renderer
             .render(&self.sim, &self.scene, &self.actors)
             .map_err(|e| JsValue::from_str(&e))
@@ -151,6 +158,7 @@ impl MiniSim {
 
     pub fn respawn_runway_31(&mut self) {
         self.sim.respawn_runway_31();
+        self.scene = KlgaScene::build();
     }
 
     pub fn respawn_ramp(&mut self) {
@@ -159,6 +167,27 @@ impl MiniSim {
 
     pub fn respawn_final_31(&mut self) {
         self.sim.respawn_final_31();
+    }
+
+    pub fn respawn_kdtw_approach(&mut self) {
+        self.sim.respawn_kdtw_approach();
+        self.scene = KlgaScene::build_kdtw();
+    }
+
+    pub fn active_icao(&self) -> String {
+        self.sim.active_airport.icao().to_string()
+    }
+
+    pub fn time_scale(&self) -> f64 {
+        self.sim.time_scale
+    }
+
+    pub fn route_nm_remaining(&self) -> f64 {
+        (sim_core::ROUTE_TOTAL_NM - self.sim.route_nm).max(0.0)
+    }
+
+    pub fn next_fix(&self) -> String {
+        self.sim.next_fix.to_string()
     }
 
     pub fn airspeed_kt(&self) -> f64 {

@@ -209,6 +209,33 @@ fn main() {
     let sheet_path = out_dir.join("contact_sheet.png");
     sheet.save(&sheet_path).expect("save contact sheet");
 
+    // Render KDTW verification snapshots (overhead + ILS 22L approach)
+    let kdtw_ortho_path = Path::new("web/assets/kdtw/kdtw_ortho.jpg");
+    if kdtw_ortho_path.exists() {
+        let img = image::open(kdtw_ortho_path).expect("decode kdtw_ortho.jpg").to_rgba8();
+        renderer.set_ortho_texture(img.width(), img.height(), img.as_raw());
+    }
+    let kdtw_scene = KlgaScene::build_kdtw();
+    for (filename, overhead) in [("09_kdtw_overhead.png", true), ("10_kdtw_approach_22l.png", false)] {
+        let mut s = SimState::new();
+        s.aspect = SHOT_W as f32 / SHOT_H as f32;
+        s.time_of_day_hours = 14.5;
+        s.respawn_kdtw_approach();
+        if overhead {
+            s.camera_mode = CameraMode::Free;
+            s.free_cam_pos = DVec3::new(0.0, 4200.0, 120.0);
+            s.free_cam_yaw = 0.0;
+            s.free_cam_pitch = -1.52;
+        }
+        let rgba = renderer
+            .render_to_rgba(&s, &kdtw_scene, &actors)
+            .expect("render kdtw snapshot");
+        let img = RgbaImage::from_raw(SHOT_W, SHOT_H, rgba).expect("build kdtw img");
+        let path = out_dir.join(filename);
+        img.save(&path).expect("save kdtw PNG");
+        println!("[sim-snapshot] Saved {:30}", filename);
+    }
+
     let errs = renderer.error_count.load(Ordering::SeqCst);
     println!(
         "[sim-snapshot] Done in {:.2}s | contact_sheet.png ready | wgpu_errors={}",
