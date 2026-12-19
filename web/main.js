@@ -1,4 +1,4 @@
-import init, { MiniSim } from "./pkg/sim_web.js?v=37";
+import init, { MiniSim } from "./pkg/sim_web.js?v=38";
 
 const canvas = document.getElementById("sim-canvas");
 const overlay = document.getElementById("status-overlay");
@@ -79,7 +79,7 @@ async function boot() {
   }
 
   try {
-    await init({ module_or_path: "./pkg/sim_web_bg.wasm?v=37" });
+    await init({ module_or_path: "./pkg/sim_web_bg.wasm?v=38" });
     syncCanvasSize(null);
     const sim = await MiniSim.create(canvas);
     syncCanvasSize(sim);
@@ -166,6 +166,25 @@ async function boot() {
         sim.set_nyc_terrain_texture(img.width, img.height, img.data);
       } catch (e) {
         console.warn("NYC terrain ortho load skipped:", e);
+      }
+    })();
+
+    // Load 3D Detroit Metro / Detroit River / Lake Erie / Lake St. Clair terrain ortho
+    (async () => {
+      try {
+        const res = await fetch("./assets/region/detroit_metro_ortho.jpg?v=1");
+        if (!res.ok) return;
+        const bmp = await createImageBitmap(await res.blob());
+        const off = document.createElement("canvas");
+        off.width = bmp.width;
+        off.height = bmp.height;
+        const ctx = off.getContext("2d");
+        ctx.drawImage(bmp, 0, 0);
+        const img = ctx.getImageData(0, 0, bmp.width, bmp.height);
+        bmp.close();
+        sim.set_detroit_terrain_texture(img.width, img.height, img.data);
+      } catch (e) {
+        console.warn("Detroit terrain ortho load skipped:", e);
       }
     })();
 

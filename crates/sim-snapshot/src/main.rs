@@ -58,6 +58,14 @@ fn main() {
         println!("[sim-snapshot] Loaded NYC terrain ortho: {}x{}", img.width(), img.height());
     }
 
+    // Load 3D Detroit Metro / Detroit River / Lake Erie / Lake St. Clair ortho
+    let detroit_ortho_path = Path::new("web/assets/region/detroit_metro_ortho.jpg");
+    if detroit_ortho_path.exists() {
+        let img = image::open(detroit_ortho_path).expect("decode detroit_metro_ortho.jpg").to_rgba8();
+        renderer.set_detroit_terrain_texture(img.width(), img.height(), img.as_raw());
+        println!("[sim-snapshot] Loaded Detroit terrain ortho: {}x{}", img.width(), img.height());
+    }
+
     // Load textured amvlab A320.glb (CC BY 4.0) if present
     let glb_path = Path::new("web/assets/models/a320.glb");
     if glb_path.exists() {
@@ -260,6 +268,25 @@ fn main() {
         let path = out_dir.join(filename);
         img.save(&path).expect("save kdtw PNG");
         println!("[sim-snapshot] Saved {:30}", filename);
+    }
+
+    // Render wide Detroit River / Grosse Ile / Windsor / Lake Erie 3D terrain shot
+    {
+        let mut s = SimState::new();
+        s.aspect = SHOT_W as f32 / SHOT_H as f32;
+        s.time_of_day_hours = 16.0;
+        s.respawn_kdtw_approach();
+        s.camera_mode = CameraMode::Free;
+        // High east of KDTW looking NE across Grosse Ile, Detroit River, Windsor & Lake St. Clair
+        s.free_cam_pos = DVec3::new(11500.0, 2100.0, 6000.0);
+        s.free_cam_yaw = 0.62;
+        s.free_cam_pitch = -0.17;
+        let rgba = renderer
+            .render_to_rgba(&s, &kdtw_scene, &actors)
+            .expect("render Detroit River snapshot");
+        let img = RgbaImage::from_raw(SHOT_W, SHOT_H, rgba).expect("build Detroit River img");
+        img.save(out_dir.join("13_detroit_river_coastline.png")).expect("save Detroit River PNG");
+        println!("[sim-snapshot] Saved 13_detroit_river_coastline.png");
     }
 
     // Render FL280 cruise snapshot over Lake Erie & NE US regional ortho

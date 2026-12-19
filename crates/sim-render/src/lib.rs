@@ -11,6 +11,8 @@ mod apt_data;
 mod apt_extras;
 mod apt_pavements;
 mod csm;
+mod detroit_terrain;
+mod detroit_terrain_data;
 mod extrude;
 mod gltf_loader;
 pub use gltf_loader::load_glb_textured;
@@ -203,6 +205,11 @@ pub struct RendererCore {
     nyc_terrain_ib: wgpu::Buffer,
     nyc_terrain_index_count: u32,
     has_nyc_terrain: bool,
+    detroit_terrain_bg: wgpu::BindGroup,
+    detroit_terrain_vb: wgpu::Buffer,
+    detroit_terrain_ib: wgpu::Buffer,
+    detroit_terrain_index_count: u32,
+    has_detroit_terrain: bool,
     ortho_bounds: [f32; 4],
     is_kdtw: bool,
 
@@ -762,6 +769,26 @@ impl RendererCore {
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&hero_tex_sampler) },
             ],
         });
+        let detroit_terrain_mesh = detroit_terrain::build_detroit_terrain_mesh();
+        let detroit_terrain_vb = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("detroit-terrain-vb"),
+            contents: bytemuck::cast_slice(&detroit_terrain_mesh.verts),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let detroit_terrain_ib = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("detroit-terrain-ib"),
+            contents: bytemuck::cast_slice(&detroit_terrain_mesh.indices),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        let detroit_terrain_index_count = detroit_terrain_mesh.indices.len() as u32;
+        let detroit_terrain_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("detroit-terrain-bg"),
+            layout: &hero_tex_bgl,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&hero_placeholder) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&hero_tex_sampler) },
+            ],
+        });
         let parked_spots = airliners::klga_parked_airliner_spots();
         let parked_inst_vb = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("parked-inst-vb"),
@@ -910,6 +937,11 @@ impl RendererCore {
             nyc_terrain_ib,
             nyc_terrain_index_count,
             has_nyc_terrain: false,
+            detroit_terrain_bg,
+            detroit_terrain_vb,
+            detroit_terrain_ib,
+            detroit_terrain_index_count,
+            has_detroit_terrain: false,
             ortho_bounds: [ORTHO_MIN_X, ORTHO_MAX_X, ORTHO_MIN_Z, ORTHO_MAX_Z],
             is_kdtw: false,
             cube_vb,
@@ -1077,6 +1109,23 @@ impl RendererCore {
             ],
         });
         self.has_nyc_terrain = true;
+    }
+
+    /// Uploads the real Detroit Metro satellite ortho matching `detroit_terrain_data.rs`.
+    pub fn set_detroit_terrain_texture(&mut self, width: u32, height: u32, rgba: &[u8]) {
+        if width == 0 || height == 0 || rgba.len() < (width * height * 4) as usize {
+            return;
+        }
+        let view = create_rgba_texture(&self.device, &self.queue, width, height, rgba);
+        self.detroit_terrain_bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("detroit-terrain-bg"),
+            layout: &self.hero_tex_bgl,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.hero_tex_sampler) },
+            ],
+        });
+        self.has_detroit_terrain = true;
     }
 
     pub fn resize_depth(&mut self, width: u32, height: u32) {
@@ -1430,12 +1479,20 @@ impl RendererCore {
             }
 
             // 2c. High-detail 3D NYC / Long Island / NJ Palisades coastline & elevation mesh
-            if !self.is_kdtw && self.has_nyc_terrain && cam_pos.y < 3200.0 && self.nyc_terrain_index_count > 0 {
+            if !self.is_kdtw && self.has_nyc_terrain && cam_pos.y < 6000.0 && self.nyc_terrain_index_count > 0 {
                 pass.set_pipeline(&self.nyc_terrain_pipeline);
                 pass.set_bind_group(2, &self.nyc_terrain_bg, &[]);
                 pass.set_vertex_buffer(0, self.nyc_terrain_vb.slice(..));
                 pass.set_index_buffer(self.nyc_terrain_ib.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..self.nyc_terrain_index_count, 0, 0..1);
+            }
+            // 2d. High-detail 3D Detroit Metro / Detroit River / Lake Erie / Lake St. Clair terrain mesh
+            if self.is_kdtw && self.has_detroit_terrain && cam_pos.y < 6000.0 && self.detroit_terrain_index_count > 0 {
+                pass.set_pipeline(&self.nyc_terrain_pipeline);
+                pass.set_bind_group(2, &self.detroit_terrain_bg, &[]);
+                pass.set_vertex_buffer(0, self.detroit_terrain_vb.slice(..));
+                pass.set_index_buffer(self.detroit_terrain_ib.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..self.detroit_terrain_index_count, 0, 0..1);
             }
 
             // 3. Real 2K USGS KLGA orthoimagery ground sheet (if loaded)
@@ -1966,6 +2023,10 @@ impl Renderer {
         self.core.set_nyc_terrain_texture(width, height, rgba);
     }
 
+    pub fn set_detroit_terrain_texture(&mut self, width: u32, height: u32, rgba: &[u8]) {
+        self.core.set_detroit_terrain_texture(width, height, rgba);
+    }
+
     pub fn set_hero_aircraft_glb_textured(
         &mut self,
         glb_bytes: &[u8],
@@ -2120,6 +2181,10 @@ impl OffscreenRenderer {
 
     pub fn set_nyc_terrain_texture(&mut self, width: u32, height: u32, rgba: &[u8]) {
         self.core.set_nyc_terrain_texture(width, height, rgba);
+    }
+
+    pub fn set_detroit_terrain_texture(&mut self, width: u32, height: u32, rgba: &[u8]) {
+        self.core.set_detroit_terrain_texture(width, height, rgba);
     }
 
     pub fn set_hero_aircraft_glb_textured(
