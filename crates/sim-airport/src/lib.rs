@@ -3,7 +3,10 @@
 //! Coordinates are local `f64` meters relative to KLGA center (+X East, +Y Up, +Z South).
 //! Field deck elevation is Y = 0.0; Bowery Bay / Flushing Bay water sits at Y = -6.4 m.
 
+mod boston_skyline;
 mod detroit_skyline;
+mod kbos_data;
+pub use kbos_data::{KBOS_ORTHO_MAX_X, KBOS_ORTHO_MAX_Z, KBOS_ORTHO_MIN_X, KBOS_ORTHO_MIN_Z};
 mod kdtw_data;
 pub use kdtw_data::{KDTW_ORTHO_MAX_X, KDTW_ORTHO_MAX_Z, KDTW_ORTHO_MIN_X, KDTW_ORTHO_MIN_Z};
 mod nyc_skyline;
@@ -178,6 +181,34 @@ impl KlgaScene {
                 emissive_strength: 11.0,
             });
         }
+        s
+    }
+
+    /// Builds the official **KBOS (Boston Logan International Airport)** scene from `KBOS_apt.dat`.
+    pub fn build_kbos() -> Self {
+        let mut s = Self {
+            boxes: Vec::with_capacity(600),
+            lights: Vec::with_capacity(900),
+            apron_loops: Vec::new(),
+            parkway_westbound: WaypointLoop { points: Vec::new(), speed_ms: 27.0 },
+            parkway_eastbound: WaypointLoop { points: Vec::new(), speed_ms: 28.0 },
+            skybridge_paths: Vec::new(),
+        };
+        for &(cx, cz, len, width, hdg, near_num, far_num) in kbos_data::KBOS_RUNWAYS {
+            s.build_runway(DVec3::new(cx, 0.02, cz), len, width, hdg, false, false, near_num, far_num);
+        }
+        for &(lx, lz, kind) in kbos_data::KBOS_TAXI_LIGHTS {
+            let (color, size, strength) = match kind {
+                1 => ([0.14, 0.44, 1.0], 0.62, 4.2),
+                2 => ([1.0, 0.68, 0.12], 0.68, 5.2),
+                _ => ([0.14, 0.96, 0.40], 0.48, 3.2),
+            };
+            s.lights.push(LightFixture { pos: DVec3::new(lx as f64, 0.24, lz as f64), color, size, emissive_strength: strength });
+        }
+        // Iconic 87 m Logan ATC Tower red obstruction beacon
+        s.lights.push(LightFixture { pos: DVec3::new(-1110.0, 88.5, -40.0), color: [1.0, 0.14, 0.08], size: 1.8, emissive_strength: 10.0 });
+        // Real WGS84 Downtown Boston, Back Bay & Seaport skyline across Boston Harbor
+        boston_skyline::build_boston_skyline(&mut s.boxes, &mut s.lights);
         s
     }
 

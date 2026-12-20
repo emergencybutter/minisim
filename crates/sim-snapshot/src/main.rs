@@ -306,6 +306,32 @@ fn main() {
         println!("[sim-snapshot] Saved 14_detroit_rencen_bridge.png");
     }
 
+    // Render KBOS (Boston Logan International) overhead + RWY 33L approach toward Downtown Boston
+    let kbos_ortho_path = Path::new("web/assets/kbos/kbos_ortho.jpg");
+    if kbos_ortho_path.exists() {
+        let img = image::open(kbos_ortho_path).expect("decode kbos_ortho.jpg").to_rgba8();
+        renderer.set_ortho_texture(img.width(), img.height(), img.as_raw());
+    }
+    let kbos_scene = KlgaScene::build_kbos();
+    for (filename, overhead) in [("15_kbos_overhead.png", true), ("16_kbos_approach_33l.png", false)] {
+        let mut s = SimState::new();
+        s.aspect = SHOT_W as f32 / SHOT_H as f32;
+        s.time_of_day_hours = 16.4;
+        s.respawn_kbos_approach();
+        if overhead {
+            s.camera_mode = CameraMode::Free;
+            s.free_cam_pos = DVec3::new(-100.0, 4200.0, 200.0);
+            s.free_cam_yaw = 0.0;
+            s.free_cam_pitch = -1.52;
+        }
+        let rgba = renderer
+            .render_to_rgba(&s, &kbos_scene, &actors)
+            .expect("render kbos snapshot");
+        let img = RgbaImage::from_raw(SHOT_W, SHOT_H, rgba).expect("build kbos img");
+        img.save(out_dir.join(filename)).expect("save kbos PNG");
+        println!("[sim-snapshot] Saved {:30}", filename);
+    }
+
     // Render FL280 cruise snapshot over Lake Erie & NE US regional ortho
     let region_path = Path::new("web/assets/region/ne_corridor.jpg");
     if region_path.exists() {

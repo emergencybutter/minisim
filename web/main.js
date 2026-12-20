@@ -1,4 +1,4 @@
-import init, { MiniSim } from "./pkg/sim_web.js?v=42";
+import init, { MiniSim } from "./pkg/sim_web.js?v=43";
 
 const canvas = document.getElementById("sim-canvas");
 const overlay = document.getElementById("status-overlay");
@@ -83,7 +83,7 @@ async function boot() {
   }
 
   try {
-    await init({ module_or_path: "./pkg/sim_web_bg.wasm?v=42" });
+    await init({ module_or_path: "./pkg/sim_web_bg.wasm?v=43" });
     syncCanvasSize(null);
     const sim = await MiniSim.create(canvas);
     syncCanvasSize(sim);
@@ -313,6 +313,10 @@ async function boot() {
     });
     document.getElementById("spawn-rev").addEventListener("click", () => {
       sim.respawn_kdtw_to_klga();
+      setActiveCam(0);
+    });
+    document.getElementById("spawn-bos").addEventListener("click", () => {
+      sim.respawn_kbos_approach();
       setActiveCam(0);
     });
     document.getElementById("spawn-ramp").addEventListener("click", () => {

@@ -7,12 +7,14 @@
 pub enum AirportId {
     Klga = 0,
     Kdtw = 1,
+    Kbos = 2,
 }
 
 impl AirportId {
     pub fn from_u32(v: u32) -> Self {
         match v {
             1 => Self::Kdtw,
+            2 => Self::Kbos,
             _ => Self::Klga,
         }
     }
@@ -21,6 +23,7 @@ impl AirportId {
         match self {
             Self::Klga => "KLGA",
             Self::Kdtw => "KDTW",
+            Self::Kbos => "KBOS",
         }
     }
 }

@@ -16,6 +16,8 @@ mod detroit_terrain_data;
 mod extrude;
 mod gltf_loader;
 pub use gltf_loader::load_glb_textured;
+mod kbos_pavements;
+mod kbos_scene;
 mod kdtw_pavements;
 mod kdtw_scene;
 mod meshes;
@@ -211,7 +213,7 @@ pub struct RendererCore {
     detroit_terrain_index_count: u32,
     has_detroit_terrain: bool,
     ortho_bounds: [f32; 4],
-    is_kdtw: bool,
+    active_airport: sim_core::AirportId,
 
     cube_vb: wgpu::Buffer,
     cube_ib: wgpu::Buffer,
@@ -943,7 +945,7 @@ impl RendererCore {
             detroit_terrain_index_count,
             has_detroit_terrain: false,
             ortho_bounds: [ORTHO_MIN_X, ORTHO_MAX_X, ORTHO_MIN_Z, ORTHO_MAX_Z],
-            is_kdtw: false,
+            active_airport: sim_core::AirportId::Klga,
             cube_vb,
             cube_ib,
             cube_index_count: indices.len() as u32,
@@ -1045,25 +1047,37 @@ impl RendererCore {
         Ok(tri_count)
     }
 
-    /// Switches static airport landmarks & ortho bounding box between KLGA and KDTW.
+    /// Switches static airport landmarks & ortho bounding box between KLGA, KDTW, and KBOS.
     pub fn set_active_airport(&mut self, airport: sim_core::AirportId) {
-        let kdtw = airport == sim_core::AirportId::Kdtw;
-        if self.is_kdtw == kdtw {
+        if self.active_airport == airport {
             return;
         }
-        let lm = if kdtw {
-            self.ortho_bounds = [
-                sim_airport::KDTW_ORTHO_MIN_X,
-                sim_airport::KDTW_ORTHO_MAX_X,
-                sim_airport::KDTW_ORTHO_MIN_Z,
-                sim_airport::KDTW_ORTHO_MAX_Z,
-            ];
-            self.parked_spots = airliners::kdtw_parked_airliner_spots();
-            kdtw_scene::build_kdtw_landmarks_mesh()
-        } else {
-            self.ortho_bounds = [ORTHO_MIN_X, ORTHO_MAX_X, ORTHO_MIN_Z, ORTHO_MAX_Z];
-            self.parked_spots = airliners::klga_parked_airliner_spots();
-            build_klga_landmarks_mesh()
+        let lm = match airport {
+            sim_core::AirportId::Kdtw => {
+                self.ortho_bounds = [
+                    sim_airport::KDTW_ORTHO_MIN_X,
+                    sim_airport::KDTW_ORTHO_MAX_X,
+                    sim_airport::KDTW_ORTHO_MIN_Z,
+                    sim_airport::KDTW_ORTHO_MAX_Z,
+                ];
+                self.parked_spots = airliners::kdtw_parked_airliner_spots();
+                kdtw_scene::build_kdtw_landmarks_mesh()
+            }
+            sim_core::AirportId::Kbos => {
+                self.ortho_bounds = [
+                    sim_airport::KBOS_ORTHO_MIN_X,
+                    sim_airport::KBOS_ORTHO_MAX_X,
+                    sim_airport::KBOS_ORTHO_MIN_Z,
+                    sim_airport::KBOS_ORTHO_MAX_Z,
+                ];
+                self.parked_spots.clear();
+                kbos_scene::build_kbos_landmarks_mesh()
+            }
+            sim_core::AirportId::Klga => {
+                self.ortho_bounds = [ORTHO_MIN_X, ORTHO_MAX_X, ORTHO_MIN_Z, ORTHO_MAX_Z];
+                self.parked_spots = airliners::klga_parked_airliner_spots();
+                build_klga_landmarks_mesh()
+            }
         };
         self.landmarks_vb = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("landmarks-vb"),
@@ -1076,7 +1090,7 @@ impl RendererCore {
             usage: wgpu::BufferUsages::INDEX,
         });
         self.landmarks_index_count = lm.indices.len() as u32;
-        self.is_kdtw = kdtw;
+        self.active_airport = airport;
     }
 
     /// Uploads the coarse NE US / Great Lakes regional satellite ortho for FL280 cruise.
@@ -1275,8 +1289,7 @@ impl RendererCore {
 
         // Swap active airport landmarks BEFORE emitting airport-specific actors!
         self.set_active_airport(sim.active_airport);
-
-        if !self.is_kdtw {
+        if self.active_airport == sim_core::AirportId::Klga {
             actors.emit_frame(scene, sim.elapsed_s, &mut self.scratch_boxes, &mut self.scratch_lights);
             let dyn_boxes = std::mem::take(&mut self.scratch_boxes);
             for b in &dyn_boxes {
@@ -1302,8 +1315,12 @@ impl RendererCore {
         // Exterior lights + contact shadow (propeller suppressed when A320.glb is loaded)
         self.emit_c172_extras(sim, cam_pos);
 
-        // Animated rotating ATC Tower surface-movement radar bar (KLGA vs KDTW midfield tower)
-        let (rt_x, rt_y, rt_z) = if self.is_kdtw { (-15.0, 81.2, -180.0) } else { (-9.2, 75.8, 347.2) };
+        // Animated rotating ATC Tower surface-movement radar bar (KLGA vs KDTW vs KBOS)
+        let (rt_x, rt_y, rt_z) = match self.active_airport {
+            sim_core::AirportId::Kdtw => (-15.0, 81.2, -180.0),
+            sim_core::AirportId::Kbos => (-1110.0, 86.2, -40.0),
+            sim_core::AirportId::Klga => (-9.2, 75.8, 347.2),
+        };
         let radar_yaw = (sim.elapsed_s * 1.45) as f32;
         let radar_pos = DVec3::new(rt_x, rt_y, rt_z) - cam_pos;
         self.scratch_instances.push(BoxInstance {
@@ -1486,7 +1503,7 @@ impl RendererCore {
             }
 
             // 2c. High-detail 3D NYC / Long Island / NJ Palisades coastline & elevation mesh
-            if !self.is_kdtw && self.has_nyc_terrain && cam_pos.y < 6000.0 && self.nyc_terrain_index_count > 0 {
+            if self.active_airport == sim_core::AirportId::Klga && self.has_nyc_terrain && cam_pos.y < 6000.0 && self.nyc_terrain_index_count > 0 {
                 pass.set_pipeline(&self.nyc_terrain_pipeline);
                 pass.set_bind_group(2, &self.nyc_terrain_bg, &[]);
                 pass.set_vertex_buffer(0, self.nyc_terrain_vb.slice(..));
@@ -1494,7 +1511,7 @@ impl RendererCore {
                 pass.draw_indexed(0..self.nyc_terrain_index_count, 0, 0..1);
             }
             // 2d. High-detail 3D Detroit Metro / Detroit River / Lake Erie / Lake St. Clair terrain mesh
-            if self.is_kdtw && self.has_detroit_terrain && cam_pos.y < 6000.0 && self.detroit_terrain_index_count > 0 {
+            if self.active_airport == sim_core::AirportId::Kdtw && self.has_detroit_terrain && cam_pos.y < 6000.0 && self.detroit_terrain_index_count > 0 {
                 pass.set_pipeline(&self.nyc_terrain_pipeline);
                 pass.set_bind_group(2, &self.detroit_terrain_bg, &[]);
                 pass.set_vertex_buffer(0, self.detroit_terrain_vb.slice(..));

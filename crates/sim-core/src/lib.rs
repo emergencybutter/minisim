@@ -334,6 +334,44 @@ impl SimState {
         self.route_reversed = false;
     }
 
+    /// Places the A320 on short final for **KBOS Runway 33L** over Boston Harbor
+    /// with the Downtown Boston skyline directly ahead!
+    pub fn respawn_kbos_approach(&mut self) {
+        // KBOS RWY 15R/33L center = (400.3, 126.3), len = 3073.7, hdg = 135.20° -> 33L hdg = 315.20°
+        let hdg = 315.20_f64;
+        let rad = hdg.to_radians();
+        let fwd = DVec3::new(rad.sin(), 0.0, -rad.cos());
+        let thresh_33l = DVec3::new(400.3, 0.0, 126.3) - fwd * (3073.7 * 0.5);
+        let start = thresh_33l - fwd * 1750.0;
+        self.aircraft = AircraftState {
+            pos: DVec3::new(start.x, KLGA_DECK_Y + 110.0, start.z),
+            heading_deg: hdg,
+            pitch_deg: -2.8,
+            roll_deg: 0.0,
+            speed_ms: 70.0,
+            vertical_speed_ms: -3.5,
+            throttle: 0.45,
+            prop_angle: 0.0,
+            on_ground: false,
+            gear_height_m: 6.45,
+        };
+        self.active_airport = AirportId::Kbos;
+        self.camera_mode = CameraMode::Chase;
+        self.orbit_yaw = -0.35;
+        self.orbit_pitch = 0.14;
+        self.orbit_dist = 60.0;
+        self.target_orbit_yaw = -0.35;
+        self.target_orbit_pitch = 0.14;
+        self.target_orbit_dist = 60.0;
+        self.auto_takeoff = false;
+        self.route_active = false;
+        self.route_nm = 0.0;
+        self.next_fix = "KBOS";
+        self.time_scale = 1.0;
+        self.flight_complete = false;
+        self.route_reversed = false;
+    }
+
     pub fn respawn_ramp(&mut self) {
         self.aircraft = AircraftState::on_ramp();
         self.camera_mode = CameraMode::RampWalk;

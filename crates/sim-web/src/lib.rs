@@ -105,6 +105,7 @@ impl MiniSim {
         if self.sim.active_airport != prev {
             self.scene = match self.sim.active_airport {
                 sim_core::AirportId::Kdtw => KlgaScene::build_kdtw(),
+                sim_core::AirportId::Kbos => KlgaScene::build_kbos(),
                 sim_core::AirportId::Klga => KlgaScene::build(),
             };
         }
@@ -189,6 +190,11 @@ impl MiniSim {
     pub fn respawn_kdtw_to_klga(&mut self) {
         self.sim.respawn_kdtw_to_klga();
         self.scene = KlgaScene::build_kdtw();
+    }
+
+    pub fn respawn_kbos_approach(&mut self) {
+        self.sim.respawn_kbos_approach();
+        self.scene = KlgaScene::build_kbos();
     }
 
     pub fn route_reversed(&self) -> bool {
