@@ -146,25 +146,60 @@ pub fn build_detroit_skyline(boxes: &mut Vec<BoxPart>, lights: &mut Vec<LightFix
         }
     }
 
-    // Contextual downtown Detroit infill towers (deterministic LCG)
+    // Contextual downtown Detroit, Midtown, Corktown & Windsor infill towers (deterministic LCG)
     let mut seed: u64 = 0xD372_0170_CAFE_BABEu64;
     let mut next_f = || -> f64 {
         seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         ((seed >> 33) as f64) / ((1u64 << 31) as f64)
     };
-    for _ in 0..38 {
-        let lat = 42.326 + next_f() * 0.018;
-        let lon = -83.058 + next_f() * 0.022;
+    // Dense Downtown Detroit / Greektown / Campus Martius core (85 blocks)
+    for _ in 0..85 {
+        let lat = 42.326 + next_f() * 0.020;
+        let lon = -83.064 + next_f() * 0.028;
         let p = origin.geo_to_local(GeoPoint { lat_deg: lat, lon_deg: lon, alt_m: KDTW_ELEV_M });
-        let w = 26.0 + next_f() * 34.0;
-        let d = 26.0 + next_f() * 34.0;
-        let h = 38.0 + next_f().powf(1.4) * 95.0;
-        let c = (0.40 + next_f() * 0.24) as f32;
+        let w = 24.0 + next_f() * 38.0;
+        let d = 24.0 + next_f() * 38.0;
+        let h = 24.0 + next_f().powf(1.55) * 102.0;
+        let c = (0.36 + next_f() * 0.28) as f32;
         push(
             DVec3::new(p.x, base_y + h * 0.5, p.z),
             DVec3::new(w, h, d),
             30.0,
             [c, c * 1.03, c * 1.08, 1.0],
+            MaterialId::Skyscraper,
+        );
+    }
+    // Midtown / Woodward Corridor / Corktown low-to-mid-rise fabric (40 blocks)
+    for _ in 0..40 {
+        let lat = 42.342 + next_f() * 0.028;
+        let lon = -83.080 + next_f() * 0.032;
+        let p = origin.geo_to_local(GeoPoint { lat_deg: lat, lon_deg: lon, alt_m: KDTW_ELEV_M });
+        let w = 28.0 + next_f() * 42.0;
+        let d = 24.0 + next_f() * 36.0;
+        let h = 18.0 + next_f().powf(1.7) * 62.0;
+        let c = (0.42 + next_f() * 0.22) as f32;
+        push(
+            DVec3::new(p.x, base_y + h * 0.5, p.z),
+            DVec3::new(w, h, d),
+            30.0,
+            [c, c * 1.01, c * 1.04, 1.0],
+            MaterialId::TerminalFacade,
+        );
+    }
+    // Windsor waterfront & downtown across the Detroit River (28 blocks)
+    for _ in 0..28 {
+        let lat = 42.313 + next_f() * 0.008;
+        let lon = -83.050 + next_f() * 0.026;
+        let p = origin.geo_to_local(GeoPoint { lat_deg: lat, lon_deg: lon, alt_m: KDTW_ELEV_M });
+        let w = 24.0 + next_f() * 32.0;
+        let d = 22.0 + next_f() * 30.0;
+        let h = 22.0 + next_f().powf(1.5) * 68.0;
+        let c = (0.40 + next_f() * 0.24) as f32;
+        push(
+            DVec3::new(p.x, base_y + h * 0.5, p.z),
+            DVec3::new(w, h, d),
+            24.0,
+            [c, c * 1.02, c * 1.07, 1.0],
             MaterialId::Skyscraper,
         );
     }

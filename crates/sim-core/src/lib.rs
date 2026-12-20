@@ -201,6 +201,8 @@ pub struct SimState {
     pub weather_preset: u32,
     /// True once the aircraft has touched down and rolled out at KDTW.
     pub flight_complete: bool,
+    /// True when flying the reverse `KDTW -> KLGA` return route.
+    pub route_reversed: bool,
 }
 
 impl SimState {
@@ -237,6 +239,7 @@ impl SimState {
             time_scale_override: 0.0,
             weather_preset: 1,
             flight_complete: false,
+            route_reversed: false,
         }
     }
 
@@ -256,6 +259,42 @@ impl SimState {
         self.next_fix = "GAYEL";
         self.time_scale = 1.0;
         self.flight_complete = false;
+        self.route_reversed = false;
+    }
+
+    /// Places the A320 on **KDTW RWY 04R** for an eastbound return flight **KDTW → KLGA**.
+    pub fn respawn_kdtw_to_klga(&mut self) {
+        let hdg = 28.70_f64;
+        let rad = hdg.to_radians();
+        let fwd = DVec3::new(rad.sin(), 0.0, -rad.cos());
+        let thresh_04r = DVec3::new(-597.7, 0.0, -485.7) - fwd * (3658.7 * 0.5 - 120.0);
+        self.aircraft = AircraftState {
+            pos: DVec3::new(thresh_04r.x, KLGA_DECK_Y + 6.45, thresh_04r.z),
+            heading_deg: hdg,
+            pitch_deg: 0.0,
+            roll_deg: 0.0,
+            speed_ms: 0.0,
+            vertical_speed_ms: 0.0,
+            throttle: 0.96,
+            prop_angle: 0.0,
+            on_ground: true,
+            gear_height_m: 6.45,
+        };
+        self.active_airport = AirportId::Kdtw;
+        self.camera_mode = CameraMode::Chase;
+        self.orbit_yaw = -0.68;
+        self.orbit_pitch = 0.14;
+        self.orbit_dist = 56.0;
+        self.target_orbit_yaw = -0.68;
+        self.target_orbit_pitch = 0.14;
+        self.target_orbit_dist = 56.0;
+        self.auto_takeoff = true;
+        self.route_active = true;
+        self.route_nm = 0.0;
+        self.next_fix = "CXR";
+        self.time_scale = 1.0;
+        self.flight_complete = false;
+        self.route_reversed = true;
     }
 
     /// Places the A320 on short final for **KDTW Runway 22L** (exact `KDTW_apt.dat` alignment!).
@@ -292,6 +331,7 @@ impl SimState {
         self.next_fix = "KDTW";
         self.time_scale = 1.0;
         self.flight_complete = false;
+        self.route_reversed = false;
     }
 
     pub fn respawn_ramp(&mut self) {
@@ -364,11 +404,13 @@ impl SimState {
         if !self.route_active {
             return;
         }
-        // Advance nautical miles along KLGA -> KDTW corridor using real ground speed (1 NM = 1852 m)
+        // Advance nautical miles along KLGA <-> KDTW corridor using real ground speed (1 NM = 1852 m)
         let d_nm = (self.aircraft.speed_ms * dt) / 1852.0;
         self.route_nm = (self.route_nm + d_nm).min(ROUTE_TOTAL_NM);
-        let (target_alt_ft, next_fix, target_hdg) = sample_route(self.route_nm);
-        self.next_fix = next_fix;
+        let sample_nm = if self.route_reversed { ROUTE_TOTAL_NM - self.route_nm } else { self.route_nm };
+        let (target_alt_ft, next_fix, raw_hdg) = sample_route(sample_nm);
+        let target_hdg = if self.route_reversed { normalize_heading_deg(raw_hdg + 180.0) } else { raw_hdg };
+        self.next_fix = if self.route_reversed && self.route_nm > 360.0 { "KLGA" } else { next_fix };
 
         // Smooth autopilot altitude/heading profile:
         // - Monotonic climb (never pulls altitude downward on departure!)
@@ -388,13 +430,19 @@ impl SimState {
             self.aircraft.heading_deg = normalize_heading_deg(self.aircraft.heading_deg + dh * (0.18 * dt).min(1.0));
         }
 
-        // Seamless floating-origin airport swap on arrival side of CARTR (entering KDTW airspace)
-        if self.active_airport == AirportId::Klga && self.route_nm >= 408.0 {
+        // Seamless floating-origin airport swap approaching destination airport!
+        if !self.route_reversed && self.active_airport == AirportId::Klga && self.route_nm >= 408.0 {
             self.respawn_kdtw_approach();
+        } else if self.route_reversed && self.active_airport == AirportId::Kdtw && self.route_nm >= 408.0 {
+            self.respawn_final_31();
+            self.route_reversed = true;
+            self.route_active = true;
+            self.route_nm = 433.0;
+            self.auto_takeoff = true;
         }
 
-        // Smooth KDTW arrival completion: flare, reverse thrust rollout, and arrival state
-        if self.active_airport == AirportId::Kdtw && self.auto_takeoff && self.route_nm >= 435.8 {
+        // Smooth destination arrival completion: flare, reverse thrust rollout, and arrival state
+        if self.auto_takeoff && self.route_nm >= 435.8 {
             let ground_y = KLGA_DECK_Y + self.aircraft.gear_height_m;
             if self.aircraft.pos.y <= ground_y + 18.0 {
                 self.aircraft.on_ground = true;

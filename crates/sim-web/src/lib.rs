@@ -186,6 +186,15 @@ impl MiniSim {
         self.scene = KlgaScene::build_kdtw();
     }
 
+    pub fn respawn_kdtw_to_klga(&mut self) {
+        self.sim.respawn_kdtw_to_klga();
+        self.scene = KlgaScene::build_kdtw();
+    }
+
+    pub fn route_reversed(&self) -> bool {
+        self.sim.route_reversed
+    }
+
     pub fn active_icao(&self) -> String {
         self.sim.active_airport.icao().to_string()
     }

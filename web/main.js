@@ -1,4 +1,4 @@
-import init, { MiniSim } from "./pkg/sim_web.js?v=41";
+import init, { MiniSim } from "./pkg/sim_web.js?v=42";
 
 const canvas = document.getElementById("sim-canvas");
 const overlay = document.getElementById("status-overlay");
@@ -50,6 +50,8 @@ const hudWarp = document.getElementById("hud-warp");
 const hudFix = document.getElementById("hud-fix");
 const hudRouteBar = document.getElementById("hud-route-bar");
 const hudNm = document.getElementById("hud-nm");
+const hudOrig = document.getElementById("hud-orig");
+const hudDest = document.getElementById("hud-dest");
 
 const todSlider = document.getElementById("tod-slider");
 const todReadout = document.getElementById("tod-readout");
@@ -81,7 +83,7 @@ async function boot() {
   }
 
   try {
-    await init({ module_or_path: "./pkg/sim_web_bg.wasm?v=41" });
+    await init({ module_or_path: "./pkg/sim_web_bg.wasm?v=42" });
     syncCanvasSize(null);
     const sim = await MiniSim.create(canvas);
     syncCanvasSize(sim);
@@ -307,6 +309,10 @@ async function boot() {
     });
     document.getElementById("spawn-dtw").addEventListener("click", () => {
       sim.respawn_kdtw_approach();
+      setActiveCam(0);
+    });
+    document.getElementById("spawn-rev").addEventListener("click", () => {
+      sim.respawn_kdtw_to_klga();
       setActiveCam(0);
     });
     document.getElementById("spawn-ramp").addEventListener("click", () => {
@@ -604,6 +610,9 @@ async function boot() {
           const pct = Math.max(0, Math.min(100, ((436 - rem) / 436) * 100));
           hudRouteBar.style.width = `${pct.toFixed(1)}%`;
         }
+        const rev = sim.route_reversed();
+        if (hudOrig) hudOrig.textContent = rev ? "KDTW" : "KLGA";
+        if (hudDest) hudDest.textContent = rev ? "KLGA" : "KDTW";
       }
       if (arrivalOverlay) {
         arrivalOverlay.style.display = sim.flight_complete() ? "flex" : "none";

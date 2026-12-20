@@ -1223,7 +1223,12 @@ impl RendererCore {
 
         // Update coarse continental NE US / Great Lakes sheet anchored to live KLGA->KDTW route lat/lon!
         if self.has_region {
-            let (lat_deg, lon_deg) = sim_core::sample_route_geo(sim.route_nm);
+            let eff_nm = if sim.route_reversed {
+                sim_core::ROUTE_TOTAL_NM - sim.route_nm
+            } else {
+                sim.route_nm
+            };
+            let (lat_deg, lon_deg) = sim_core::sample_route_geo(eff_nm);
             // Actual Esri ne_corridor.jpg extent: lon [-84.6, -72.6], lat [38.7, 44.7]
             const R_LON_MIN: f64 = -84.6;
             const R_LON_MAX: f64 = -72.6;

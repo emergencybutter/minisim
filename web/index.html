@@ -43,12 +43,12 @@
         </div>
       </div>
       <div style="margin-top:6px;display:flex;align-items:center;gap:8px;font-size:10px;letter-spacing:.08em;color:rgba(226,232,240,.82)">
-        <span>KLGA</span>
+        <span id="hud-orig">KLGA</span>
         <div style="flex:1;height:4px;border-radius:99px;background:rgba(148,163,184,.28);overflow:hidden;min-width:110px">
           <div id="hud-route-bar" style="height:100%;width:0%;border-radius:99px;background:linear-gradient(90deg,#38bdf8,#fbbf24);transition:width .18s linear"></div>
         </div>
         <span id="hud-nm">436 NM</span>
-        <span>KDTW</span>
+        <span id="hud-dest">KDTW</span>
       </div>
     </header>
 
@@ -64,6 +64,7 @@
       <div class="btn-group" role="group" aria-label="Start positions">
         <button id="spawn-final">Final 31</button>
         <button id="spawn-rwy">LGA → DTW</button>
+        <button id="spawn-rev">DTW → LGA</button>
         <button id="spawn-dtw">DTW 22L</button>
         <button id="spawn-ramp">Ramp &amp; Crew</button>
       </div>
@@ -139,6 +140,6 @@
       </div>
     </div>
 
-    <script type="module" src="./main.js?v=41"></script>
+    <script type="module" src="./main.js?v=42"></script>
   </body>
 </html>
