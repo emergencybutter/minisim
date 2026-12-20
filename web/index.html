@@ -128,6 +128,9 @@
       </div>
     </div>
 
+    <!-- Glass Cockpit Primary Flight Display (shown in Pilot mode) -->
+    <canvas id="pfd-canvas" width="280" height="240" aria-label="Primary Flight Display" style="display:none;position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:18;border-radius:14px;border:1px solid rgba(148,163,184,0.38);background:rgba(10,14,22,0.52);backdrop-filter:blur(6px);pointer-events:none;box-shadow:0 12px 32px rgba(0,0,0,0.45)"></canvas>
+
     <!-- Loading / WebGPU fallback card -->
     <div id="status-overlay" class="status-overlay">
       <div class="status-card">
@@ -136,6 +139,6 @@
       </div>
     </div>
 
-    <script type="module" src="./main.js?v=40"></script>
+    <script type="module" src="./main.js?v=41"></script>
   </body>
 </html>

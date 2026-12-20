@@ -1,4 +1,4 @@
-import init, { MiniSim } from "./pkg/sim_web.js?v=40";
+import init, { MiniSim } from "./pkg/sim_web.js?v=41";
 
 const canvas = document.getElementById("sim-canvas");
 const overlay = document.getElementById("status-overlay");
@@ -81,7 +81,7 @@ async function boot() {
   }
 
   try {
-    await init({ module_or_path: "./pkg/sim_web_bg.wasm?v=40" });
+    await init({ module_or_path: "./pkg/sim_web_bg.wasm?v=41" });
     syncCanvasSize(null);
     const sim = await MiniSim.create(canvas);
     syncCanvasSize(sim);
@@ -358,6 +358,110 @@ async function boot() {
 
     // Arrival summary overlay & replay actions
     const arrivalOverlay = document.getElementById("arrival-overlay");
+    const pfdCanvas = document.getElementById("pfd-canvas");
+    const pfdCtx = pfdCanvas ? pfdCanvas.getContext("2d") : null;
+    function drawPFD(ias, alt, hdg, pitch, roll, vsFpm, activeIcao) {
+      if (!pfdCtx || !pfdCanvas) return;
+      const w = pfdCanvas.width;
+      const h = pfdCanvas.height;
+      const cx = w * 0.5;
+      const cy = h * 0.48;
+      pfdCtx.clearRect(0, 0, w, h);
+
+      // Artificial horizon clipped inside central rounded frame
+      pfdCtx.save();
+      pfdCtx.beginPath();
+      pfdCtx.roundRect(cx - 82, cy - 72, 164, 144, 12);
+      pfdCtx.clip();
+      pfdCtx.translate(cx, cy);
+      pfdCtx.rotate((-roll * Math.PI) / 180);
+      const pitchPx = Math.max(-65, Math.min(65, pitch * 2.6));
+      pfdCtx.fillStyle = "#1d6fa5";
+      pfdCtx.fillRect(-160, -180 + pitchPx, 320, 180);
+      pfdCtx.fillStyle = "#6e4728";
+      pfdCtx.fillRect(-160, pitchPx, 320, 180);
+      pfdCtx.strokeStyle = "rgba(255,255,255,0.92)";
+      pfdCtx.lineWidth = 2;
+      pfdCtx.beginPath();
+      pfdCtx.moveTo(-140, pitchPx);
+      pfdCtx.lineTo(140, pitchPx);
+      pfdCtx.stroke();
+      pfdCtx.lineWidth = 1.2;
+      for (const deg of [-20, -10, 10, 20]) {
+        const y = pitchPx - deg * 2.6;
+        pfdCtx.beginPath();
+        pfdCtx.moveTo(-18, y);
+        pfdCtx.lineTo(18, y);
+        pfdCtx.stroke();
+      }
+      pfdCtx.restore();
+
+      // Horizon frame border + aircraft datum wings
+      pfdCtx.strokeStyle = "rgba(226,232,240,0.55)";
+      pfdCtx.lineWidth = 1.4;
+      pfdCtx.beginPath();
+      pfdCtx.roundRect(cx - 82, cy - 72, 164, 144, 12);
+      pfdCtx.stroke();
+      pfdCtx.strokeStyle = "#fbbf24";
+      pfdCtx.lineWidth = 2.6;
+      pfdCtx.beginPath();
+      pfdCtx.moveTo(cx - 30, cy);
+      pfdCtx.lineTo(cx - 9, cy);
+      pfdCtx.lineTo(cx - 9, cy + 5);
+      pfdCtx.moveTo(cx + 30, cy);
+      pfdCtx.lineTo(cx + 9, cy);
+      pfdCtx.lineTo(cx + 9, cy + 5);
+      pfdCtx.moveTo(cx - 2, cy);
+      pfdCtx.lineTo(cx + 2, cy);
+      pfdCtx.stroke();
+
+      // Left IAS tape readout
+      pfdCtx.fillStyle = "rgba(15,23,42,0.82)";
+      pfdCtx.fillRect(6, cy - 13, 46, 26);
+      pfdCtx.strokeStyle = "#38bdf8";
+      pfdCtx.lineWidth = 1.2;
+      pfdCtx.strokeRect(6, cy - 13, 46, 26);
+      pfdCtx.fillStyle = "#4ade80";
+      pfdCtx.font = "bold 12px monospace";
+      pfdCtx.textAlign = "center";
+      pfdCtx.fillText(String(Math.round(ias)), 29, cy + 4);
+      pfdCtx.fillStyle = "rgba(203,213,225,0.72)";
+      pfdCtx.font = "9px monospace";
+      pfdCtx.fillText("IAS KT", 29, cy - 22);
+
+      // Right ALT tape readout + VS FPM
+      pfdCtx.fillStyle = "rgba(15,23,42,0.82)";
+      pfdCtx.fillRect(w - 54, cy - 13, 48, 26);
+      pfdCtx.strokeStyle = "#38bdf8";
+      pfdCtx.strokeRect(w - 54, cy - 13, 48, 26);
+      pfdCtx.fillStyle = "#4ade80";
+      pfdCtx.font = "bold 12px monospace";
+      pfdCtx.fillText(String(Math.round(alt)), w - 30, cy + 4);
+      pfdCtx.fillStyle = "rgba(203,213,225,0.72)";
+      pfdCtx.font = "9px monospace";
+      pfdCtx.fillText("ALT FT", w - 30, cy - 22);
+      pfdCtx.fillStyle = Math.abs(vsFpm) > 150 ? "#fef08a" : "#cbd5e1";
+      pfdCtx.fillText(`${vsFpm >= 0 ? "+" : ""}${Math.round(vsFpm)} FPM`, w - 30, cy + 28);
+
+      // Bottom HDG box + ILS mode hint
+      pfdCtx.fillStyle = "rgba(15,23,42,0.88)";
+      pfdCtx.fillRect(cx - 32, h - 34, 64, 22);
+      pfdCtx.strokeStyle = "#fbbf24";
+      pfdCtx.strokeRect(cx - 32, h - 34, 64, 22);
+      pfdCtx.fillStyle = "#f8fafc";
+      pfdCtx.font = "bold 12px monospace";
+      pfdCtx.fillText(`${String(Math.round(hdg) % 360).padStart(3, "0")}°`, cx, h - 19);
+
+      if (alt < 3500) {
+        pfdCtx.fillStyle = "#e879f9";
+        pfdCtx.font = "bold 10px monospace";
+        pfdCtx.fillText(`ILS ${activeIcao}`, cx, 18);
+      } else {
+        pfdCtx.fillStyle = "#38bdf8";
+        pfdCtx.font = "bold 10px monospace";
+        pfdCtx.fillText("FL280 CRZ", cx, 18);
+      }
+    }
     const arrivalReplay = document.getElementById("arrival-replay");
     const arrivalDtw = document.getElementById("arrival-dtw");
     if (arrivalReplay) {
@@ -503,6 +607,21 @@ async function boot() {
       }
       if (arrivalOverlay) {
         arrivalOverlay.style.display = sim.flight_complete() ? "flex" : "none";
+      }
+      if (pfdCanvas) {
+        const showPfd = sim.camera_mode() === 3;
+        pfdCanvas.style.display = showPfd ? "block" : "none";
+        if (showPfd) {
+          drawPFD(
+            sim.airspeed_kt(),
+            sim.altitude_ft(),
+            sim.heading_deg(),
+            sim.pitch_deg(),
+            sim.roll_deg(),
+            sim.vertical_speed_fpm(),
+            icao
+          );
+        }
       }
       if (audioOn && audioCtx && jetGain && whineOsc && whineGain && windGain) {
         const thr = Math.max(0, Math.min(1, sim.throttle_pct() / 100));

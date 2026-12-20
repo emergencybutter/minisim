@@ -1650,6 +1650,38 @@ impl RendererCore {
             self.scratch_lights.push(LightFixture { pos: beacon_top, color: [1.0, 0.10, 0.08], size: 0.44, emissive_strength: 10.5 });
             self.scratch_lights.push(LightFixture { pos: beacon_bot, color: [1.0, 0.10, 0.08], size: 0.44, emissive_strength: 10.5 });
         }
+
+        // Twin engine contrails above FL240 (smooth tapering vapor plumes behind both wing engines)
+        let alt_ft = sim.altitude_ft();
+        if alt_ft >= 24_000.0 && ac.speed_ms > 90.0 {
+            let yaw_rad = sim_math::heading_to_yaw(ac.heading_deg) as f32;
+            for i in 0..14 {
+                let t = i as f32 / 13.0;
+                let back_m = 4.5 + i as f64 * 12.5;
+                let w = 0.72 + t * 2.4;
+                let fade = 0.92 - t * 0.22;
+                for side in [-5.75_f64, 5.75_f64] {
+                    let wp = ac.pos + q * DVec3::new(side, -2.25 + (t as f64) * 1.4, back_m);
+                    let rp = (wp - cam_pos).as_vec3();
+                    self.scratch_instances.push(BoxInstance {
+                        rel_center: rp.to_array(),
+                        mat_id: MaterialId::Emissive as u32,
+                        size: [w, w * 0.75, 11.5],
+                        yaw_rad,
+                        color: [fade, fade + 0.01, (fade + 0.03).min(1.0), 1.0],
+                        props: [0.95, 0.0, 0.28, 0.0],
+                    });
+                }
+            }
+        }
+
+        // Dual warm landing light cones extending ahead of the wing roots at dusk/night below 3,500 ft
+        if alt_ft < 3_500.0 && sim.sun_direction().y < 0.26 {
+            let ldg_l = ac.pos + q * DVec3::new(-3.2, -1.6, -16.0);
+            let ldg_r = ac.pos + q * DVec3::new(3.2, -1.6, -16.0);
+            self.scratch_lights.push(LightFixture { pos: ldg_l, color: [1.0, 0.94, 0.76], size: 1.4, emissive_strength: 7.5 });
+            self.scratch_lights.push(LightFixture { pos: ldg_r, color: [1.0, 0.94, 0.76], size: 1.4, emissive_strength: 7.5 });
+        }
     }
 }
 

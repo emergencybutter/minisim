@@ -234,6 +234,22 @@ impl MiniSim {
         self.sim.aircraft.on_ground
     }
 
+    pub fn pitch_deg(&self) -> f64 {
+        self.sim.aircraft.pitch_deg
+    }
+
+    pub fn roll_deg(&self) -> f64 {
+        self.sim.aircraft.roll_deg
+    }
+
+    pub fn vertical_speed_fpm(&self) -> f64 {
+        self.sim.aircraft.vertical_speed_ms * 196.85
+    }
+
+    pub fn camera_mode(&self) -> u32 {
+        self.sim.camera_mode as u32
+    }
+
     pub fn camera_label(&self) -> String {
         self.sim.camera_mode.label().to_string()
     }
