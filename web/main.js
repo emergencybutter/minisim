@@ -1,4 +1,4 @@
-import init, { MiniSim } from "./pkg/sim_web.js?v=39";
+import init, { MiniSim } from "./pkg/sim_web.js?v=40";
 
 const canvas = document.getElementById("sim-canvas");
 const overlay = document.getElementById("status-overlay");
@@ -81,7 +81,7 @@ async function boot() {
   }
 
   try {
-    await init({ module_or_path: "./pkg/sim_web_bg.wasm?v=39" });
+    await init({ module_or_path: "./pkg/sim_web_bg.wasm?v=40" });
     syncCanvasSize(null);
     const sim = await MiniSim.create(canvas);
     syncCanvasSize(sim);
@@ -325,6 +325,134 @@ async function boot() {
       sim.set_wetness(val);
     });
 
+    // Manual time-warp selector (Auto / 1x / 5x / 20x)
+    const warpBtns = Array.from(document.querySelectorAll("button[data-warp]"));
+    warpBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const val = parseFloat(btn.dataset.warp || "0");
+        sim.set_time_scale_override(val);
+        warpBtns.forEach((b) => b.classList.toggle("active", b === btn));
+      });
+    });
+
+    // Weather preset selector (Clear / Golden / Overcast / Wet Dusk)
+    const wxDefs = [
+      { tod: 13.5, wet: 0.0 },
+      { tod: 16.85, wet: 0.18 },
+      { tod: 15.2, wet: 0.42 },
+      { tod: 18.35, wet: 0.85 },
+    ];
+    const wxBtns = Array.from(document.querySelectorAll("button[data-wx]"));
+    wxBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = parseInt(btn.dataset.wx || "1", 10);
+        sim.set_weather_preset(idx);
+        const def = wxDefs[idx] || wxDefs[1];
+        todSlider.value = String(def.tod);
+        todReadout.textContent = formatHours(def.tod);
+        wetSlider.value = String(def.wet);
+        wetReadout.textContent = `${Math.round(def.wet * 100)}%`;
+        wxBtns.forEach((b) => b.classList.toggle("active", b === btn));
+      });
+    });
+
+    // Arrival summary overlay & replay actions
+    const arrivalOverlay = document.getElementById("arrival-overlay");
+    const arrivalReplay = document.getElementById("arrival-replay");
+    const arrivalDtw = document.getElementById("arrival-dtw");
+    if (arrivalReplay) {
+      arrivalReplay.addEventListener("click", () => {
+        sim.respawn_runway_31();
+        if (arrivalOverlay) arrivalOverlay.style.display = "none";
+      });
+    }
+    if (arrivalDtw) {
+      arrivalDtw.addEventListener("click", () => {
+        sim.respawn_kdtw_approach();
+        if (arrivalOverlay) arrivalOverlay.style.display = "none";
+      });
+    }
+
+    // Touch-only flight controls (visible on mobile/tablet devices)
+    const touchControls = document.getElementById("touch-controls");
+    if (touchControls && window.matchMedia && window.matchMedia("(pointer: coarse)").matches) {
+      touchControls.style.display = "flex";
+      touchControls.querySelectorAll("button[data-key]").forEach((btn) => {
+        const code = btn.dataset.key;
+        const press = (e) => { e.preventDefault(); sim.set_key(code, true); };
+        const release = (e) => { e.preventDefault(); sim.set_key(code, false); };
+        btn.addEventListener("pointerdown", press);
+        btn.addEventListener("pointerup", release);
+        btn.addEventListener("pointercancel", release);
+        btn.addEventListener("pointerleave", release);
+      });
+    }
+
+    // Procedural Web Audio API engine soundscape (zero external files!)
+    let audioCtx = null;
+    let audioOn = false;
+    let jetGain = null;
+    let whineOsc = null;
+    let whineGain = null;
+    let windGain = null;
+    const btnAudio = document.getElementById("btn-audio");
+    function initAudio() {
+      if (audioCtx) return;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      audioCtx = new AC();
+      const bufSize = audioCtx.sampleRate * 2;
+      const noiseBuf = audioCtx.createBuffer(1, bufSize, audioCtx.sampleRate);
+      const data = noiseBuf.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+
+      const jetSrc = audioCtx.createBufferSource();
+      jetSrc.buffer = noiseBuf;
+      jetSrc.loop = true;
+      const jetFilter = audioCtx.createBiquadFilter();
+      jetFilter.type = "lowpass";
+      jetFilter.frequency.value = 340;
+      jetGain = audioCtx.createGain();
+      jetGain.gain.value = 0.0;
+      jetSrc.connect(jetFilter);
+      jetFilter.connect(jetGain);
+      jetGain.connect(audioCtx.destination);
+      jetSrc.start();
+
+      const windSrc = audioCtx.createBufferSource();
+      windSrc.buffer = noiseBuf;
+      windSrc.loop = true;
+      const windFilter = audioCtx.createBiquadFilter();
+      windFilter.type = "bandpass";
+      windFilter.frequency.value = 920;
+      windFilter.Q.value = 0.7;
+      windGain = audioCtx.createGain();
+      windGain.gain.value = 0.0;
+      windSrc.connect(windFilter);
+      windFilter.connect(windGain);
+      windGain.connect(audioCtx.destination);
+      windSrc.start();
+
+      whineOsc = audioCtx.createOscillator();
+      whineOsc.type = "triangle";
+      whineOsc.frequency.value = 220;
+      whineGain = audioCtx.createGain();
+      whineGain.gain.value = 0.0;
+      whineOsc.connect(whineGain);
+      whineGain.connect(audioCtx.destination);
+      whineOsc.start();
+    }
+    if (btnAudio) {
+      btnAudio.addEventListener("click", () => {
+        initAudio();
+        if (!audioCtx) return;
+        audioOn = !audioOn;
+        if (audioOn && audioCtx.state === "suspended") audioCtx.resume();
+        btnAudio.textContent = audioOn ? "🔊 Audio" : "🔇 Audio";
+        btnAudio.classList.toggle("active", audioOn);
+      });
+    }
+
     let lastTime = performance.now();
     let fpsAccum = 0;
     let fpsFrames = 0;
@@ -372,6 +500,18 @@ async function boot() {
           const pct = Math.max(0, Math.min(100, ((436 - rem) / 436) * 100));
           hudRouteBar.style.width = `${pct.toFixed(1)}%`;
         }
+      }
+      if (arrivalOverlay) {
+        arrivalOverlay.style.display = sim.flight_complete() ? "flex" : "none";
+      }
+      if (audioOn && audioCtx && jetGain && whineOsc && whineGain && windGain) {
+        const thr = Math.max(0, Math.min(1, sim.throttle_pct() / 100));
+        const ias = Math.max(0, Math.min(350, sim.airspeed_kt()));
+        const nowT = audioCtx.currentTime;
+        jetGain.gain.setTargetAtTime(0.03 + thr * 0.14 + (sim.on_ground() && ias > 12 ? 0.05 : 0.0), nowT, 0.08);
+        whineOsc.frequency.setTargetAtTime(190 + thr * 420, nowT, 0.12);
+        whineGain.gain.setTargetAtTime(0.008 + thr * 0.025, nowT, 0.08);
+        windGain.gain.setTargetAtTime((ias / 300) * 0.055, nowT, 0.12);
       }
 
       requestAnimationFrame(frame);

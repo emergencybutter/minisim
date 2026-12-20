@@ -194,6 +194,18 @@ impl MiniSim {
         self.sim.time_scale
     }
 
+    pub fn set_time_scale_override(&mut self, scale: f64) {
+        self.sim.time_scale_override = scale;
+    }
+
+    pub fn set_weather_preset(&mut self, preset: u32) {
+        self.sim.set_weather_preset(preset);
+    }
+
+    pub fn flight_complete(&self) -> bool {
+        self.sim.flight_complete
+    }
+
     pub fn route_nm_remaining(&self) -> f64 {
         (sim_core::ROUTE_TOTAL_NM - self.sim.route_nm).max(0.0)
     }

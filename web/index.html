@@ -67,6 +67,13 @@
         <button id="spawn-dtw">DTW 22L</button>
         <button id="spawn-ramp">Ramp &amp; Crew</button>
       </div>
+      <div class="btn-group" role="group" aria-label="Speed and audio" style="margin-top:4px">
+        <button data-warp="0" class="active">Auto</button>
+        <button data-warp="1">1×</button>
+        <button data-warp="5">5×</button>
+        <button data-warp="20">20×</button>
+        <button id="btn-audio" aria-label="Toggle Sound">🔇 Audio</button>
+      </div>
     </aside>
 
     <!-- Bottom-left environment sliders -->
@@ -81,6 +88,12 @@
         <span id="wet-readout">18%</span>
         <input type="range" id="wet-slider" min="0" max="1" step="0.01" value="0.18" />
       </label>
+      <div class="btn-group" role="group" aria-label="Weather presets" style="margin-top:6px">
+        <button data-wx="0">Clear</button>
+        <button data-wx="1" class="active">Golden</button>
+        <button data-wx="2">Overcast</button>
+        <button data-wx="3">Wet Dusk</button>
+      </div>
     </section>
 
     <!-- Bottom-right concise controls legend -->
@@ -88,6 +101,32 @@
       <div class="keys-line"><kbd>W</kbd>/<kbd>S</kbd> Pitch · <kbd>A</kbd>/<kbd>D</kbd> Bank/Steer · <kbd>Q</kbd>/<kbd>E</kbd> Rudder</div>
       <div class="keys-line"><kbd>R</kbd>/<kbd>F</kbd> Throttle · <kbd>Space</kbd> Brake · Drag to Orbit · Scroll Zoom</div>
     </section>
+
+    <!-- Arrival Summary Card (shown on KDTW rollout completion) -->
+    <div id="arrival-overlay" class="status-overlay" style="display:none;pointer-events:auto">
+      <div class="status-card" style="text-align:center">
+        <h2 style="margin-bottom:6px">Arrived at KDTW</h2>
+        <p style="margin-bottom:14px;opacity:.85">Completed 436 NM IFR route KLGA → GAYEL → LVZ → SLT → JHW → CXR → CARTR → KDTW RWY 22L.</p>
+        <div class="btn-group" style="justify-content:center">
+          <button id="arrival-replay" class="active">Replay LGA → DTW</button>
+          <button id="arrival-dtw">Approach DTW 22L</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Compact touch-only flight controls (Android Chrome / tablets) -->
+    <div id="touch-controls" style="display:none;position:fixed;right:12px;bottom:86px;z-index:20;gap:6px;flex-direction:column;align-items:flex-end;user-select:none">
+      <div style="display:flex;gap:6px">
+        <button data-key="KeyW" class="hud-panel" style="padding:8px 12px;font-size:12px">▲</button>
+        <button data-key="KeyR" class="hud-panel" style="padding:8px 10px;font-size:11px">THR+</button>
+      </div>
+      <div style="display:flex;gap:6px">
+        <button data-key="KeyA" class="hud-panel" style="padding:8px 12px;font-size:12px">◀</button>
+        <button data-key="KeyS" class="hud-panel" style="padding:8px 12px;font-size:12px">▼</button>
+        <button data-key="KeyD" class="hud-panel" style="padding:8px 12px;font-size:12px">▶</button>
+        <button data-key="KeyF" class="hud-panel" style="padding:8px 10px;font-size:11px">THR−</button>
+      </div>
+    </div>
 
     <!-- Loading / WebGPU fallback card -->
     <div id="status-overlay" class="status-overlay">
@@ -97,6 +136,6 @@
       </div>
     </div>
 
-    <script type="module" src="./main.js?v=39"></script>
+    <script type="module" src="./main.js?v=40"></script>
   </body>
 </html>

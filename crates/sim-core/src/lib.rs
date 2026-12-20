@@ -193,8 +193,14 @@ pub struct SimState {
     pub route_nm: f64,
     /// Next route fix identifier (e.g. `GAYEL`, `LVZ`, `SLT`, `JHW`, `CXR`, `CARTR`, `KDTW`).
     pub next_fix: &'static str,
-    /// Active simulation time multiplier (`10.0` above 5,000 ft, `1.0` below).
+    /// Active simulation time multiplier (`20.0` above 2,000 ft in Auto mode).
     pub time_scale: f64,
+    /// Optional manual speed override (`0.0` = Auto, `1.0` = 1×, `5.0` = 5×, `20.0` = 20×).
+    pub time_scale_override: f64,
+    /// Weather preset (`0` = Clear, `1` = Golden Haze, `2` = Overcast, `3` = Wet Dusk).
+    pub weather_preset: u32,
+    /// True once the aircraft has touched down and rolled out at KDTW.
+    pub flight_complete: bool,
 }
 
 impl SimState {
@@ -228,6 +234,9 @@ impl SimState {
             route_nm: 0.0,
             next_fix: "GAYEL",
             time_scale: 1.0,
+            time_scale_override: 0.0,
+            weather_preset: 1,
+            flight_complete: false,
         }
     }
 
@@ -246,6 +255,7 @@ impl SimState {
         self.route_nm = 0.0;
         self.next_fix = "GAYEL";
         self.time_scale = 1.0;
+        self.flight_complete = false;
     }
 
     /// Places the A320 on short final for **KDTW Runway 22L** (exact `KDTW_apt.dat` alignment!).
@@ -281,6 +291,7 @@ impl SimState {
         self.route_nm = 434.0;
         self.next_fix = "KDTW";
         self.time_scale = 1.0;
+        self.flight_complete = false;
     }
 
     pub fn respawn_ramp(&mut self) {
@@ -322,10 +333,17 @@ impl SimState {
     }
 
     /// Advances simulation by `dt` seconds (clamped for tab-switch safety).
-    /// Automatically engages **20× time acceleration** whenever altitude >= 2,000 ft!
+    /// Automatically engages **20× time acceleration** whenever altitude >= 2,000 ft
+    /// unless the user picks a manual speed override (`1× / 5× / 20×`).
     pub fn update(&mut self, dt_raw: f64) {
         let dt_wall = dt_raw.clamp(0.0, 0.05);
-        self.time_scale = if self.altitude_ft() >= 2000.0 { 20.0 } else { 1.0 };
+        self.time_scale = if self.time_scale_override > 0.1 {
+            self.time_scale_override
+        } else if self.altitude_ft() >= 2000.0 {
+            20.0
+        } else {
+            1.0
+        };
         let dt = dt_wall * self.time_scale;
         self.elapsed_s += dt_wall;
 
@@ -373,6 +391,50 @@ impl SimState {
         // Seamless floating-origin airport swap on arrival side of CARTR (entering KDTW airspace)
         if self.active_airport == AirportId::Klga && self.route_nm >= 408.0 {
             self.respawn_kdtw_approach();
+        }
+
+        // Smooth KDTW arrival completion: flare, reverse thrust rollout, and arrival state
+        if self.active_airport == AirportId::Kdtw && self.auto_takeoff && self.route_nm >= 435.8 {
+            let ground_y = KLGA_DECK_Y + self.aircraft.gear_height_m;
+            if self.aircraft.pos.y <= ground_y + 18.0 {
+                self.aircraft.on_ground = true;
+                self.aircraft.pos.y = ground_y;
+                self.aircraft.pitch_deg = 0.0;
+                self.aircraft.roll_deg = 0.0;
+                self.aircraft.throttle = 0.08;
+                self.aircraft.speed_ms = (self.aircraft.speed_ms - 12.0 * dt).max(0.0);
+                if self.aircraft.speed_ms < 2.0 {
+                    self.aircraft.speed_ms = 0.0;
+                    self.flight_complete = true;
+                    self.route_active = false;
+                }
+            }
+        }
+    }
+
+    pub fn set_weather_preset(&mut self, preset: u32) {
+        self.weather_preset = preset;
+        match preset {
+            0 => {
+                // Clear daylight
+                self.time_of_day_hours = 13.5;
+                self.wetness = 0.0;
+            }
+            1 => {
+                // Golden Haze (default hero look)
+                self.time_of_day_hours = 16.85;
+                self.wetness = 0.18;
+            }
+            2 => {
+                // Overcast / misty afternoon
+                self.time_of_day_hours = 15.2;
+                self.wetness = 0.42;
+            }
+            _ => {
+                // Wet Dusk / rain-slicked ramps
+                self.time_of_day_hours = 18.35;
+                self.wetness = 0.85;
+            }
         }
     }
 

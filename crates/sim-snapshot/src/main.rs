@@ -287,6 +287,23 @@ fn main() {
         let img = RgbaImage::from_raw(SHOT_W, SHOT_H, rgba).expect("build Detroit River img");
         img.save(out_dir.join("13_detroit_river_coastline.png")).expect("save Detroit River PNG");
         println!("[sim-snapshot] Saved 13_detroit_river_coastline.png");
+
+        // Close-up golden-hour shot of Downtown Detroit RenCen & Windsor across the Detroit River
+        let mut s2 = SimState::new();
+        s2.aspect = SHOT_W as f32 / SHOT_H as f32;
+        s2.set_weather_preset(1);
+        s2.respawn_kdtw_approach();
+        s2.camera_mode = CameraMode::Free;
+        // Windsor riverfront looking NW across Detroit River at GM RenCen & Downtown Detroit skyline
+        s2.free_cam_pos = DVec3::new(26600.0, 420.0, -11200.0);
+        s2.free_cam_yaw = -0.35;
+        s2.free_cam_pitch = -0.09;
+        let rgba2 = renderer
+            .render_to_rgba(&s2, &kdtw_scene, &actors)
+            .expect("render Detroit RenCen snapshot");
+        let img2 = RgbaImage::from_raw(SHOT_W, SHOT_H, rgba2).expect("build Detroit RenCen img");
+        img2.save(out_dir.join("14_detroit_rencen_bridge.png")).expect("save Detroit RenCen PNG");
+        println!("[sim-snapshot] Saved 14_detroit_rencen_bridge.png");
     }
 
     // Render FL280 cruise snapshot over Lake Erie & NE US regional ortho
