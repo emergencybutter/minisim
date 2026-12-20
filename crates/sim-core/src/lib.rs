@@ -465,7 +465,16 @@ impl SimState {
             let mut dh = target_hdg - self.aircraft.heading_deg;
             while dh > 180.0 { dh -= 360.0; }
             while dh < -180.0 { dh += 360.0; }
+            // Coordinated autopilot bank angle proportional to heading error (max +/-26 deg like an A320)
+            let target_bank = if self.aircraft.on_ground {
+                0.0
+            } else {
+                (dh * 0.85).clamp(-26.0, 26.0)
+            };
+            self.aircraft.roll_deg += (target_bank - self.aircraft.roll_deg) * (0.9 * dt).min(0.35);
             self.aircraft.heading_deg = normalize_heading_deg(self.aircraft.heading_deg + dh * (0.18 * dt).min(1.0));
+        } else if !self.aircraft.on_ground && self.auto_takeoff {
+            self.aircraft.roll_deg *= (1.0 - 2.5 * dt).max(0.0);
         }
 
         // Seamless floating-origin airport swap approaching destination airport!
@@ -598,7 +607,6 @@ impl SimState {
                 11.5
             };
             ac.pitch_deg += (desired_pitch - ac.pitch_deg) * (1.8 * dt).min(1.0);
-            ac.roll_deg *= (1.0 - 4.0 * dt).max(0.0);
             ac.vertical_speed_ms = if self.route_nm >= 262.0 {
                 -4.5
             } else {

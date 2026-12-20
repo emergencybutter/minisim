@@ -1,4 +1,4 @@
-import init, { MiniSim } from "./pkg/sim_web.js?v=43";
+import init, { MiniSim } from "./pkg/sim_web.js?v=44";
 
 const canvas = document.getElementById("sim-canvas");
 const overlay = document.getElementById("status-overlay");
@@ -83,7 +83,7 @@ async function boot() {
   }
 
   try {
-    await init({ module_or_path: "./pkg/sim_web_bg.wasm?v=43" });
+    await init({ module_or_path: "./pkg/sim_web_bg.wasm?v=44" });
     syncCanvasSize(null);
     const sim = await MiniSim.create(canvas);
     syncCanvasSize(sim);
